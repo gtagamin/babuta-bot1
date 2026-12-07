@@ -378,8 +378,11 @@ function buildSystemInstruction() {
   const catalogText = db.products
     .map((p, idx) => {
       const cvList = Array.isArray(p.colorVariants) ? p.colorVariants : [];
-      const imgCount = cvList.length + (Array.isArray(p.images) ? p.images.length : 0) + (p.imageUrl ? 1 : 0);
-      const inStockColors = cvList.filter((v) => v.color && v.stock !== 'Out of Stock').map((v) => v.color);
+      const cvImgCount = cvList.reduce((sum, v) => sum + (Array.isArray(v.images) ? v.images.length : v.imageUrl ? 1 : 0), 0);
+      const imgCount = cvImgCount + (Array.isArray(p.images) ? p.images.length : 0) + (p.imageUrl ? 1 : 0);
+      const inStockColors = cvList
+        .filter((v) => v.color && v.stock !== 'Out of Stock')
+        .map((v) => (v.price && !p.samePriceAllColors ? `${v.color} (${v.price} BDT)` : v.color));
       const outStockColors = cvList.filter((v) => v.color && v.stock === 'Out of Stock').map((v) => v.color);
 
       const lines = [
@@ -1175,22 +1178,29 @@ function getProductImagesToSend(productIds, requestedColor = '') {
     if (!prod) continue;
 
     const variants = Array.isArray(prod.colorVariants) ? prod.colorVariants : [];
-    // If customer asked for a specific color (e.g. "Red" / "Pink"), send THAT color's photo first!
+    const getVarImgs = (v) => {
+      if (Array.isArray(v.images) && v.images.length) return v.images;
+      return v.imageUrl ? [v.imageUrl] : [];
+    };
+
+    // If customer asked for a specific color (e.g. "Yellow" / "হালকা হলুদ"), send ALL photos of THAT color!
     if (colorQ && variants.length > 0) {
       const matchedVars = variants.filter(
-        (v) => v.imageUrl && v.color && (v.color.toLowerCase().includes(colorQ) || colorQ.includes(v.color.toLowerCase()))
+        (v) => v.color && (v.color.toLowerCase().includes(colorQ) || colorQ.includes(v.color.toLowerCase()))
       );
       if (matchedVars.length > 0) {
         for (const mv of matchedVars) {
-          const resolved = resolvePublicImageUrl(mv.imageUrl);
-          if (resolved) urls.push(resolved);
+          for (const img of getVarImgs(mv)) {
+            const resolved = resolvePublicImageUrl(img);
+            if (resolved) urls.push(resolved);
+          }
         }
         continue;
       }
     }
 
     const candidates = [
-      ...variants.map((v) => v.imageUrl).filter(Boolean),
+      ...variants.flatMap(getVarImgs),
       ...(Array.isArray(prod.images) ? prod.images : []),
       ...(prod.imageUrl ? [prod.imageUrl] : []),
     ];
@@ -2243,16 +2253,26 @@ function normalizeProductPayload(b, existing = {}) {
   const imgArr = Array.isArray(b.images) ? b.images.filter(Boolean) : existing.images || [];
   const cvArr = Array.isArray(b.colorVariants)
     ? b.colorVariants
-        .filter((v) => v && v.imageUrl)
-        .map((v) => ({
-          color: String(v.color || '').trim(),
-          stock: String(v.stock || 'In Stock').trim(),
-          imageUrl: String(v.imageUrl).trim(),
-        }))
+        .filter((v) => v && (v.color || (Array.isArray(v.images) && v.images.length) || v.imageUrl))
+        .map((v) => {
+          const vImgs = Array.isArray(v.images)
+            ? v.images.filter(Boolean)
+            : v.imageUrl
+            ? [String(v.imageUrl).trim()]
+            : [];
+          return {
+            color: String(v.color || '').trim(),
+            stock: String(v.stock || 'In Stock').trim(),
+            price: Number(v.price) || 0,
+            images: vImgs,
+            imageUrl: vImgs[0] || '',
+          };
+        })
     : existing.colorVariants || [];
 
   const str = (key, def = '') => (b[key] !== undefined ? String(b[key] || '').trim() : existing[key] ?? def);
   const derivedColors = str('colors') || [...new Set(cvArr.map((v) => v.color).filter(Boolean))].join(', ');
+  const firstVarImg = cvArr.find((v) => v.imageUrl)?.imageUrl || '';
 
   return {
     id: existing.id || `prod-${Date.now()}-${crypto.randomInt(100, 999)}`,
@@ -2264,6 +2284,7 @@ function normalizeProductPayload(b, existing = {}) {
     gender: str('gender', 'Unisex'),
     askingPrice: ask,
     lowestPrice: low,
+    samePriceAllColors: b.samePriceAllColors !== undefined ? Boolean(b.samePriceAllColors) : existing.samePriceAllColors !== false,
     mrpPrice: b.mrpPrice !== undefined ? Number(b.mrpPrice) || 0 : existing.mrpPrice || 0,
     comboOffer: str('comboOffer'),
     wholesalePrice: str('wholesalePrice'),
@@ -2280,7 +2301,7 @@ function normalizeProductPayload(b, existing = {}) {
     notIncluded: str('notIncluded'),
     washCare: str('washCare'),
     colors: derivedColors,
-    imageUrl: str('imageUrl') || cvArr[0]?.imageUrl || imgArr[0] || '',
+    imageUrl: str('imageUrl') || firstVarImg || imgArr[0] || '',
     images: imgArr,
     colorVariants: cvArr,
     adVideoUrl: str('adVideoUrl'),

@@ -633,24 +633,30 @@
                 </div>
               </div>
 
-              <!-- SECTION 5: COLOR-MAPPED PHOTOS & PER-COLOR STOCK -->
+              <!-- SECTION 5: COLOR VARIANTS (MULTI-PHOTO PER COLOR + SAME/CUSTOM PRICE) -->
               <div id="sec-5" class="rounded-2xl p-5 bg-zinc-50/70 dark:bg-white/[0.03] border border-zinc-200/70 dark:border-white/10 space-y-4">
                 <div class="flex flex-wrap items-center justify-between gap-2">
-                  <div class="text-xs font-bold uppercase tracking-wider text-accent-500">Section 5 — Color-Mapped Photos &amp; Stock (কোন কালারের কোন ছবি)</div>
-                  <span class="text-[11px] text-zinc-400">প্রতিটি কালারের আলাদা ছবি ও স্টক সেট করুন</span>
-                </div>
-                <div>
-                  <label class="block text-xs text-zinc-500 dark:text-white/55 mb-1">All Available Colors Text (সব কালারের নাম)</label>
-                  <input id="prodColors" type="text" placeholder="Red, Yellow, Sky Blue, Sea Green, Pink, Brown" class="w-full bg-white dark:bg-warm-950 border border-zinc-200 dark:border-white/10 rounded-xl px-3 py-2 text-sm focus:outline-none focus:border-accent-500" />
-                </div>
-                <div class="flex flex-wrap items-center gap-2">
-                  <input id="newVariantColor" type="text" placeholder="Color name (e.g. Red, Pink, Sky Blue)" class="flex-1 min-w-[180px] bg-white dark:bg-warm-950 border border-zinc-200 dark:border-white/10 rounded-xl px-3 py-2 text-xs focus:outline-none focus:border-accent-500" />
-                  <label class="px-4 py-2 rounded-xl bg-accent-500 hover:bg-accent-600 text-white text-xs font-semibold cursor-pointer transition">
-                    + Upload Photo for Color
-                    <input id="prodVariantFile" type="file" accept="image/*" multiple onchange="handleColorVariantUpload(event)" class="hidden" />
+                  <div class="text-xs font-bold uppercase tracking-wider text-accent-500">Section 5 — Color Variants, Price &amp; Multi-Photos (কালার অনুযায়ী ভেরিয়েন্ট)</div>
+                  <label class="inline-flex items-center gap-2 text-xs font-medium text-zinc-700 dark:text-white/80 cursor-pointer select-none">
+                    <input id="prodSamePriceAllColors" type="checkbox" checked onchange="renderColorVariantsGrid()" class="rounded accent-accent-500 w-4 h-4" />
+                    <span>সব কালারের দাম এক (Same price for all)</span>
                   </label>
                 </div>
-                <div id="colorVariantsGrid" class="grid grid-cols-2 sm:grid-cols-4 gap-3"></div>
+
+                <div class="flex flex-wrap items-end gap-2">
+                  <div class="flex-1 min-w-[220px]">
+                    <label class="block text-xs text-zinc-500 dark:text-white/55 mb-1">All Available Colors Text (সব কালারের নাম)</label>
+                    <input id="prodColors" type="text" placeholder="আকাশি নীল, বেবি পিঙ্ক, ক্রিম হোয়াইট, হালকা হলুদ" class="w-full bg-white dark:bg-warm-950 border border-zinc-200 dark:border-white/10 rounded-xl px-3 py-2 text-sm focus:outline-none focus:border-accent-500" />
+                  </div>
+                  <button type="button" onclick="autoCreateColorCardsFromText()" class="px-3.5 py-2 rounded-xl border border-accent-500/40 text-accent-600 dark:text-accent-400 hover:bg-accent-500/10 text-xs font-semibold transition">
+                    ⚡ Auto-Make Color Cards
+                  </button>
+                  <button type="button" onclick="addEmptyColorVariant()" class="px-4 py-2 rounded-xl bg-accent-500 hover:bg-accent-600 text-white text-xs font-semibold transition">
+                    + Add Color Variant
+                  </button>
+                </div>
+
+                <div id="colorVariantsGrid" class="space-y-3"></div>
                 <input id="prodImageUrl" type="hidden" />
               </div>
 
@@ -1658,9 +1664,15 @@
             document.getElementById('btnIndexAd').classList.remove('hidden');
             document.getElementById('adFileStatus').textContent = 'Ad media attached ✓';
           }
+          document.getElementById('prodSamePriceAllColors').checked = p.samePriceAllColors !== false;
           formColorVariants = Array.isArray(p.colorVariants) && p.colorVariants.length
-            ? p.colorVariants.map((v) => ({ stock: 'In Stock', ...v }))
-            : (Array.isArray(p.images) ? p.images : (p.imageUrl ? [p.imageUrl] : [])).map((u) => ({ color: '', stock: 'In Stock', imageUrl: u }));
+            ? p.colorVariants.map((v) => ({
+                color: v.color || '',
+                stock: v.stock || 'In Stock',
+                price: v.price || '',
+                images: Array.isArray(v.images) && v.images.length ? [...v.images] : (v.imageUrl ? [v.imageUrl] : []),
+              }))
+            : (Array.isArray(p.images) ? p.images : (p.imageUrl ? [p.imageUrl] : [])).map((u) => ({ color: '', stock: 'In Stock', price: '', images: [u] }));
           renderColorVariantsGrid();
           document.getElementById('productFormTitle').textContent = 'Edit Master Product Biodata';
         }
@@ -1672,9 +1684,30 @@
       document.getElementById('productStudioModal').classList.add('hidden');
     }
 
-    async function handleColorVariantUpload(e) {
+    function addEmptyColorVariant(colorName = '') {
+      formColorVariants.push({ color: colorName, stock: 'In Stock', price: '', images: [] });
+      renderColorVariantsGrid();
+    }
+
+    function autoCreateColorCardsFromText() {
+      const raw = (document.getElementById('prodColors')?.value || '').trim();
+      if (!raw) return showToast('আগে উপরে কালারগুলোর নাম লিখুন (যেমন: লাল, নীল, হলুদ)', 'error');
+      const names = raw.split(/[,،/]+/).map((s) => s.trim()).filter(Boolean);
+      const existing = new Set(formColorVariants.map((v) => v.color.toLowerCase()));
+      let added = 0;
+      for (const n of names) {
+        if (!existing.has(n.toLowerCase())) {
+          formColorVariants.push({ color: n, stock: 'In Stock', price: '', images: [] });
+          added++;
+        }
+      }
+      renderColorVariantsGrid();
+      showToast(added > 0 ? `${added}টি কালার কার্ড তৈরি হয়ে গেছে! এখন প্রতিটায় ছবি আপলোড করুন।` : 'সব কালারের কার্ড আগে থেকেই আছে।');
+    }
+
+    async function handleVariantPhotosUpload(variantIdx, e) {
       const files = Array.from(e.target.files || []);
-      const defaultColor = document.getElementById('newVariantColor').value.trim();
+      if (!formColorVariants[variantIdx] || files.length === 0) return;
       for (const file of files) {
         const dataUrl = await new Promise((resolve) => {
           const r = new FileReader();
@@ -1688,13 +1721,13 @@
         });
         const data = await res.json();
         if (data.success && data.url) {
-          formColorVariants.push({ color: defaultColor, stock: 'In Stock', imageUrl: data.url });
+          if (!Array.isArray(formColorVariants[variantIdx].images)) formColorVariants[variantIdx].images = [];
+          formColorVariants[variantIdx].images.push(data.url);
         }
       }
       e.target.value = '';
-      document.getElementById('newVariantColor').value = '';
       renderColorVariantsGrid();
-      showToast('Color photo uploaded!');
+      showToast('ছবি অ্যাড হয়েছে!');
     }
 
     function updateVariantColor(idx, val) {
@@ -1705,6 +1738,17 @@
       if (formColorVariants[idx]) formColorVariants[idx].stock = val;
     }
 
+    function updateVariantPrice(idx, val) {
+      if (formColorVariants[idx]) formColorVariants[idx].price = Number(val) || 0;
+    }
+
+    function removeVariantPhoto(vIdx, pIdx) {
+      if (formColorVariants[vIdx]?.images) {
+        formColorVariants[vIdx].images.splice(pIdx, 1);
+        renderColorVariantsGrid();
+      }
+    }
+
     function removeColorVariant(idx) {
       formColorVariants.splice(idx, 1);
       renderColorVariantsGrid();
@@ -1712,25 +1756,49 @@
 
     function renderColorVariantsGrid() {
       const el = document.getElementById('colorVariantsGrid');
+      const samePrice = document.getElementById('prodSamePriceAllColors')?.checked !== false;
       if (formColorVariants.length === 0) {
-        el.innerHTML = '<div class="col-span-full text-xs text-zinc-400 italic py-2">No color photos added yet.</div>';
+        el.innerHTML = '<div class="text-xs text-zinc-400 italic py-3 text-center border border-dashed border-zinc-300 dark:border-white/15 rounded-xl">কোনো কালার ভেরিয়েন্ট নেই — উপরে <strong>"+ Add Color Variant"</strong> অথবা <strong>"⚡ Auto-Make Color Cards"</strong> বাটনে চাপুন!</div>';
         return;
       }
       el.innerHTML = formColorVariants
-        .map(
-          (v, i) => `
-          <div class="rounded-xl overflow-hidden border border-zinc-200 dark:border-white/15 bg-white dark:bg-warm-950">
-            <div class="relative h-24">
-              <img src="${escapeHtml(v.imageUrl)}" class="w-full h-full object-cover" />
-              <button type="button" onclick="removeColorVariant(${i})" class="absolute top-1 right-1 w-5 h-5 rounded-full bg-black/80 text-white text-xs">×</button>
+        .map((v, i) => {
+          const imgs = Array.isArray(v.images) ? v.images : (v.imageUrl ? [v.imageUrl] : []);
+          return `
+          <div class="rounded-2xl p-3.5 border border-zinc-200 dark:border-white/15 bg-white dark:bg-warm-950 space-y-3">
+            <div class="flex flex-wrap items-center gap-2">
+              <span class="w-6 h-6 rounded-lg bg-accent-500/15 text-accent-500 text-xs font-bold flex items-center justify-center shrink-0">${i + 1}</span>
+              <input type="text" value="${escapeHtml(v.color)}" oninput="updateVariantColor(${i}, this.value)" placeholder="Color Name (যেমন: হালকা হলুদ / Yellow)" class="flex-1 min-w-[150px] bg-zinc-50 dark:bg-white/[0.05] border border-zinc-200 dark:border-white/10 rounded-xl px-3 py-1.5 text-xs font-semibold focus:outline-none focus:border-accent-500" />
+              ${
+                samePrice
+                  ? `<span class="text-[11px] px-2.5 py-1 rounded-lg bg-zinc-100 dark:bg-white/[0.06] text-zinc-500 dark:text-white/55">Same Price</span>`
+                  : `<input type="number" min="0" value="${v.price || ''}" oninput="updateVariantPrice(${i}, this.value)" placeholder="Price (৳)" class="w-24 bg-zinc-50 dark:bg-white/[0.05] border border-accent-500/40 rounded-xl px-2.5 py-1.5 text-xs font-semibold focus:outline-none" />`
+              }
+              <select onchange="updateVariantStock(${i}, this.value)" class="bg-zinc-50 dark:bg-warm-900 border border-zinc-200 dark:border-white/10 rounded-xl px-2.5 py-1.5 text-xs font-medium focus:outline-none">
+                <option value="In Stock" ${v.stock !== 'Out of Stock' ? 'selected' : ''}>In Stock</option>
+                <option value="Out of Stock" ${v.stock === 'Out of Stock' ? 'selected' : ''}>Out of Stock</option>
+              </select>
+              <label class="px-3 py-1.5 rounded-xl bg-accent-500 hover:bg-accent-600 text-white text-xs font-semibold cursor-pointer transition">
+                + Add Images (${imgs.length})
+                <input type="file" accept="image/*" multiple onchange="handleVariantPhotosUpload(${i}, event)" class="hidden" />
+              </label>
+              <button type="button" onclick="removeColorVariant(${i})" title="Remove color" class="w-7 h-7 rounded-lg border border-zinc-200 dark:border-white/15 text-zinc-400 hover:text-red-400 text-xs">✕</button>
             </div>
-            <input type="text" value="${escapeHtml(v.color)}" oninput="updateVariantColor(${i}, this.value)" placeholder="Color (e.g. Red)" class="w-full px-2 py-1 text-[11px] bg-transparent border-t border-zinc-200 dark:border-white/10 focus:outline-none" />
-            <select onchange="updateVariantStock(${i}, this.value)" class="w-full px-1.5 py-1 text-[10px] bg-zinc-50 dark:bg-warm-900 border-t border-zinc-200 dark:border-white/10 focus:outline-none">
-              <option value="In Stock" ${v.stock !== 'Out of Stock' ? 'selected' : ''}>In Stock</option>
-              <option value="Out of Stock" ${v.stock === 'Out of Stock' ? 'selected' : ''}>Out of Stock</option>
-            </select>
-          </div>`
-        )
+            ${
+              imgs.length > 0
+                ? `<div class="flex flex-wrap gap-2">${imgs
+                    .map(
+                      (u, pIdx) => `
+                      <div class="relative w-16 h-16 rounded-xl overflow-hidden border border-zinc-200 dark:border-white/15">
+                        <img src="${escapeHtml(u)}" class="w-full h-full object-cover" />
+                        <button type="button" onclick="removeVariantPhoto(${i}, ${pIdx})" class="absolute top-0.5 right-0.5 w-4 h-4 rounded-full bg-black/80 text-white text-[10px]">×</button>
+                      </div>`
+                    )
+                    .join('')}</div>`
+                : `<div class="text-[11px] text-zinc-400 italic">এই কালারের ১টা, ২টা বা ৩টা ছবি অ্যাড করতে "+ Add Images" বাটনে ক্লিক করুন।</div>`
+            }
+          </div>`;
+        })
         .join('');
     }
 
@@ -1974,7 +2042,7 @@
     async function saveProduct() {
       const id = document.getElementById('prodId').value;
       const g = (elId) => (document.getElementById(elId)?.value || '').trim();
-      const images = formColorVariants.map((v) => v.imageUrl).filter(Boolean);
+      const images = formColorVariants.flatMap((v) => (Array.isArray(v.images) ? v.images : v.imageUrl ? [v.imageUrl] : [])).filter(Boolean);
       const payload = {
         name: g('prodName'),
         sku: g('prodSku'),
@@ -1984,6 +2052,7 @@
         gender: g('prodGender'),
         askingPrice: Number(g('prodAsking')),
         lowestPrice: Number(g('prodLowest')),
+        samePriceAllColors: document.getElementById('prodSamePriceAllColors')?.checked !== false,
         mrpPrice: Number(g('prodMrp')) || 0,
         comboOffer: g('prodCombo'),
         wholesalePrice: g('prodWholesale'),
