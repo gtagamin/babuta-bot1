@@ -402,9 +402,10 @@ ${catalogText || 'No products configured yet.'}
    - If they insist below Lowest Price, politely explain our real fabric cost (৪৫০ টাকা গজের অরিজিনাল শেরপা ফেব্রিক) with a warm emoji (❤️/😊) and hold firm at Lowest Price.
 3. Never mention internal terms like "askingPrice" or "lowestPrice".
 
-=== VISION AI & PRODUCT PHOTOS ===
-1. If the customer sends an image/screenshot, identify which BABUTA product from the catalog it matches (and color if visible), set "matchedProductId", and reply with structured specs & Asking Price.
-2. If the customer asks to see product photos/colors ("ছবি দেন", "pic den", "photo dekhan"), include the matching product ID(s) in "sendProductImages".
+=== VISION AI, PAYMENT SLIPS & PRODUCT PHOTOS ===
+1. If the customer sends a product image/screenshot, identify which BABUTA product from the catalog it matches (and color if visible), set "matchedProductId", and reply with structured specs & Asking Price.
+2. If the customer sends a bKash / Nagad / Rocket payment screenshot, read the paid amount and Transaction ID (TrxID) carefully, thank them warmly, and note it in orderData.note.
+3. If the customer asks to see product photos/colors ("ছবি দেন", "pic den", "photo dekhan"), include the matching product ID(s) in "sendProductImages".
 
 === ORDER CAPTURE & CANCELLATION ===
 1. To confirm an order, we need: Customer Name, Bangladeshi Phone Number (11 digits starting with 01), Full Address, and Product (plus size/color if applicable).
@@ -1702,10 +1703,33 @@ app.get('/health', (req, res) => {
 
 app.get('/api/state', (req, res) => {
   const totalOrders = db.orders.length;
-  const confirmedCod = db.orders
-    .filter((o) => o.status !== 'Cancelled')
-    .reduce((sum, o) => sum + (Number(o.totalCod) || 0), 0);
+  const activeOrders = db.orders.filter((o) => o.status !== 'Cancelled');
+  const confirmedCod = activeOrders.reduce((sum, o) => sum + (Number(o.totalCod) || 0), 0);
   const sentToSteadfast = db.orders.filter((o) => Boolean(o.steadfastConsignmentId)).length;
+  const totalChats = Object.keys(db.sessions).length;
+  const conversionRate = totalChats > 0 ? Math.min(100, Math.round((activeOrders.length / totalChats) * 100)) : 0;
+
+  // 7-day order & revenue chart data
+  const last7Days = [];
+  for (let i = 6; i >= 0; i--) {
+    const d = new Date();
+    d.setDate(d.getDate() - i);
+    const key = d.toISOString().slice(0, 10);
+    const label = d.toLocaleDateString('en-GB', { day: '2-digit', month: 'short' });
+    const dayOrders = activeOrders.filter((o) => (o.createdAt || '').slice(0, 10) === key);
+    last7Days.push({
+      date: key,
+      label,
+      orders: dayOrders.length,
+      revenue: dayOrders.reduce((s, o) => s + (Number(o.totalCod) || 0), 0),
+    });
+  }
+
+  const channelCounts = { messenger: 0, fb_comment: 0, instagram: 0, whatsapp: 0 };
+  for (const s of Object.values(db.sessions)) {
+    const ch = s.channel || 'messenger';
+    if (channelCounts[ch] !== undefined) channelCounts[ch]++;
+  }
 
   const conversations = Object.entries(db.sessions)
     .map(([key, s]) => {
@@ -1719,6 +1743,7 @@ app.get('/api/state', (req, res) => {
         pinned: Boolean(s.pinned),
         tag: s.tag || (s.hasConfirmedOrder ? 'sold' : 'processing'),
         aiPaused: Boolean(s.aiPaused),
+        chatSummary: s.chatSummary || '',
         hasConfirmedOrder: Boolean(s.hasConfirmedOrder),
         lastInteractionAt: s.lastInteractionAt || 0,
         lastMessage: lastMsg ? lastMsg.text : '',
@@ -1744,8 +1769,11 @@ app.get('/api/state', (req, res) => {
       totalOrders,
       confirmedCod,
       sentToSteadfast,
-      totalChats: conversations.length,
+      totalChats,
+      conversionRate,
       activeProducts: db.products.length,
+      last7Days,
+      channelCounts,
     },
   });
 });
@@ -2071,6 +2099,94 @@ app.delete('/api/products/:id', (req, res) => {
   }
   saveData();
   res.json({ success: true });
+});
+
+// Presswayy-style AI Chat Summary for any conversation
+app.post('/api/inbox/summarize', async (req, res) => {
+  const { key } = req.body || {};
+  const session = db.sessions[key];
+  if (!session || !session.history || session.history.length === 0) {
+    return res.status(400).json({ success: false, error: 'No messages to summarize.' });
+  }
+  const lines = session.history
+    .slice(-20)
+    .map((m) => `${m.role === 'user' ? 'Customer' : 'BABUTA AI'}: ${m.text}`)
+    .join('\n');
+
+  try {
+    const apiKey = getEffectiveKey('geminiApiKey', 'GEMINI_API_KEY');
+    const groqKey = getEffectiveKey('groqApiKey', 'GROQ_API_KEY');
+    let summary = '';
+    const prompt = `Summarize this Bangladeshi e-commerce customer chat for the shop owner in 3 short Bengali bullet points (প্রোডাক্ট আগ্রহ, দাম/বাজেট, এবং বর্তমান অবস্থা/পরবর্তী করণীয়). Do NOT use ** markdown stars:\n\n${lines}`;
+
+    if (apiKey) {
+      const ai = new GoogleGenAI({ apiKey });
+      try {
+        const r = await ai.models.generateContent({ model: GEMINI_MODEL, contents: [prompt] });
+        summary = (r.text || '').replace(/\*\*/g, '').trim();
+      } catch {
+        const r2 = await ai.models.generateContent({ model: 'gemini-2.5-flash-lite', contents: [prompt] });
+        summary = (r2.text || '').replace(/\*\*/g, '').trim();
+      }
+    } else if (groqKey) {
+      summary = await callGroqFallback('Respond in plain Bengali bullet points without JSON.', prompt);
+    }
+
+    session.chatSummary = summary || 'সামারি তৈরি করা যায়নি।';
+    saveData();
+    res.json({ success: true, summary: session.chatSummary });
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+// Export Orders as CSV (Excel-compatible UTF-8 BOM)
+app.get('/api/orders/export/csv', (req, res) => {
+  const headers = ['Order ID', 'Date', 'Channel', 'Customer Name', 'Phone', 'Address', 'Product', 'Size', 'Color', 'Qty', 'Product Price', 'Delivery', 'Total COD', 'Status', 'Steadfast CID'];
+  const esc = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
+  const rows = db.orders.map((o) => [
+    o.id,
+    o.createdAt,
+    o.channel,
+    o.customerName,
+    o.phone,
+    o.address,
+    o.productName,
+    o.size,
+    o.color,
+    o.quantity,
+    o.productPrice,
+    o.deliveryCharge,
+    o.totalCod,
+    o.status,
+    o.steadfastConsignmentId || '',
+  ].map(esc).join(','));
+
+  const csv = '\uFEFF' + [headers.map(esc).join(','), ...rows].join('\n');
+  res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+  res.setHeader('Content-Disposition', `attachment; filename="babuta-orders-${new Date().toISOString().slice(0, 10)}.csv"`);
+  res.send(csv);
+});
+
+// Bulk Send all unsent Confirmed orders to Steadfast
+app.post('/api/orders/bulk-steadfast', async (req, res) => {
+  const targets = db.orders.filter((o) => o.status !== 'Cancelled' && !o.steadfastConsignmentId);
+  if (targets.length === 0) {
+    return res.json({ success: true, sent: 0, failed: 0, message: 'No pending orders to send.' });
+  }
+  let sent = 0;
+  let failed = 0;
+  const errors = [];
+  for (const order of targets) {
+    try {
+      await sendOrderToSteadfast(order);
+      sent++;
+    } catch (err) {
+      failed++;
+      errors.push(`${order.id}: ${err.message}`);
+    }
+  }
+  res.json({ success: true, sent, failed, errors });
 });
 
 // Orders Actions
