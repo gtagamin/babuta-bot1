@@ -336,74 +336,53 @@
       </section>
 
       <!-- ================================================================ -->
-      <!-- TAB 1B: AI VOICE CALL AGENT (PERMISSION + LIVE TRANSCRIPT)       -->
+      <!-- TAB 1B: SIMPLE AI CALL AGENT (LINK + LIVE CONVERSATION + SUMMARY)-->
       <!-- ================================================================ -->
-      <section id="tab-calls" class="tab-panel hidden">
-        <div class="bg-white dark:bg-[#111113] border border-zinc-200/80 dark:border-zinc-800/80 rounded-2xl shadow-[0_1px_3px_rgba(0,0,0,0.04)] overflow-hidden grid grid-cols-1 lg:grid-cols-12 h-[650px]">
+      <section id="tab-calls" class="tab-panel hidden space-y-4">
+        <!-- Top Simple Shareable Call Link Card -->
+        <div class="bg-white dark:bg-[#111113] border border-zinc-200/80 dark:border-zinc-800/80 rounded-2xl p-4 shadow-[0_1px_2px_rgba(0,0,0,0.03)] flex flex-wrap items-center justify-between gap-3">
+          <div class="min-w-0 flex-1">
+            <div class="text-sm font-semibold text-zinc-900 dark:text-white">📞 Customer AI Call Link</div>
+            <p class="text-xs text-zinc-500 mt-0.5">কাস্টমার কল দিলে বা কেটে দিলে এই লিংকটা যাবে (অথবা Live Inbox থেকে "📞 Send Call Link" চাপুন)। কাস্টমার লিংকে ঢুকে AI-এর সাথে কথা বললে নিচে সব কথাবার্তা ও সামারি লাইভ দেখতে পাবেন।</p>
+          </div>
+          <div class="flex items-center gap-2 w-full sm:w-auto">
+            <input id="customerCallLinkBox" type="text" readonly class="flex-1 sm:w-72 bg-zinc-50 dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-lg px-3 py-2 text-xs font-mono text-zinc-700 dark:text-zinc-200" />
+            <button onclick="copyText('customerCallLinkBox')" class="px-3 py-2 rounded-lg border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 hover:bg-zinc-50 text-xs font-semibold shrink-0">Copy</button>
+            <a id="openCallLinkBtn" href="/call" target="_blank" class="px-3.5 py-2 rounded-lg bg-zinc-900 hover:bg-zinc-800 dark:bg-white dark:text-zinc-900 text-white text-xs font-semibold shrink-0">Open Call Page</a>
+          </div>
+        </div>
 
-          <!-- Left: Call Controls & History -->
+        <!-- Simple 2-Column Call History & Live Transcript + Summary -->
+        <div class="bg-white dark:bg-[#111113] border border-zinc-200/80 dark:border-zinc-800/80 rounded-2xl shadow-[0_1px_3px_rgba(0,0,0,0.04)] overflow-hidden grid grid-cols-1 lg:grid-cols-12 h-[560px]">
+
+          <!-- Left: Customer Calls List -->
           <div class="lg:col-span-4 border-r border-zinc-200/80 dark:border-zinc-800/80 flex flex-col min-h-0">
-            <div class="p-4 border-b border-zinc-200/70 dark:border-zinc-800/70 space-y-3">
-              <div class="flex items-center justify-between">
-                <h2 class="text-sm font-semibold text-zinc-900 dark:text-white">AI Voice Call Agent</h2>
-                <label class="flex items-center gap-1.5 text-[11px] text-zinc-600 dark:text-zinc-400 cursor-pointer select-none">
-                  <input id="toggleAutoAnswer" onchange="saveAllSettings(true)" type="checkbox" class="rounded accent-zinc-900" />
-                  Auto-Answer
-                </label>
-              </div>
-              <p class="text-[11px] text-zinc-500 leading-relaxed">
-                Auto-Answer OFF থাকলে কল আসলে আপনার পারমিশন চাইবে। পারমিশন দিলেই AI কল ধরে বাংলায় কথা বলবে এবং ডান পাশে লাইভ ট্রান্সক্রিপ্ট ও ট্রান্সলেশন দেখাবে।
-              </p>
-              <div class="grid grid-cols-2 gap-2">
-                <button onclick="simulateIncomingCall()" class="px-3 py-2 rounded-lg bg-zinc-900 hover:bg-zinc-800 dark:bg-white dark:text-zinc-900 text-white text-xs font-medium transition">
-                  Simulate Incoming Call
-                </button>
-                <button onclick="startDirectLiveCall()" class="px-3 py-2 rounded-lg border border-zinc-200 dark:border-zinc-700 bg-zinc-50 hover:bg-zinc-100 dark:bg-zinc-900 text-xs font-medium transition">
-                  Start Live Call
-                </button>
-              </div>
+            <div class="p-4 border-b border-zinc-200/70 dark:border-zinc-800/70 flex items-center justify-between">
+              <h2 class="text-sm font-semibold text-zinc-900 dark:text-white">Customer Calls</h2>
+              <button onclick="loadState()" class="text-xs text-zinc-500 hover:text-zinc-900 dark:hover:text-white">Refresh</button>
             </div>
-
             <div id="callHistoryList" class="flex-1 overflow-y-auto divide-y divide-zinc-100 dark:divide-zinc-800/60">
-              <div class="p-8 text-center text-xs text-zinc-400">No calls yet. Click "Simulate Incoming Call" to test!</div>
+              <div class="p-8 text-center text-xs text-zinc-400">এখনো কোনো কাস্টমার কল করেনি। উপরের "Open Call Page" এ ক্লিক করে নিজেই টেস্ট করে দেখুন!</div>
             </div>
           </div>
 
-          <!-- Right: Live Transcript & Translation Panel -->
+          <!-- Right: Live Call Conversation + Post-Call AI Summary -->
           <div class="lg:col-span-8 flex flex-col min-h-0 bg-[#FAFAFA] dark:bg-[#0D0D0F]">
-            <div class="px-5 py-3.5 bg-white dark:bg-[#111113] border-b border-zinc-200/80 dark:border-zinc-800/80 flex flex-wrap items-center justify-between gap-2 shrink-0">
+            <div class="px-5 py-3.5 bg-white dark:bg-[#111113] border-b border-zinc-200/80 dark:border-zinc-800/80 flex items-center justify-between gap-2 shrink-0">
               <div>
-                <div id="activeCallTitle" class="text-sm font-semibold text-zinc-900 dark:text-white">Live Call Transcript &amp; Translation</div>
-                <div id="activeCallSub" class="text-[11px] text-zinc-500">Select a call or start a test call to watch live Bangla speech + English translation</div>
+                <div id="activeCallTitle" class="text-sm font-semibold text-zinc-900 dark:text-white">কলের কথাবার্তা ও সামারি</div>
+                <div id="activeCallSub" class="text-[11px] text-zinc-500">বাম পাশ থেকে যেকোনো কল সিলেক্ট করলে এখানে পুরো কথোপকথন ও সামারি দেখাবে</div>
               </div>
               <div id="activeCallActions" class="hidden items-center gap-2">
-                <button id="btnCallVoiceMute" onclick="toggleCallTts()" class="px-3 py-1.5 rounded-lg border border-zinc-200 dark:border-zinc-700 text-xs font-medium">
-                  Voice: ON
-                </button>
-                <button id="btnEndCall" onclick="endActiveCall()" class="px-3 py-1.5 rounded-lg bg-red-600 hover:bg-red-500 text-white text-xs font-medium">
-                  End Call
-                </button>
+                <button id="btnEndCall" onclick="endActiveCall()" class="px-3 py-1.5 rounded-lg bg-red-600 hover:bg-red-500 text-white text-xs font-medium">End Call</button>
               </div>
             </div>
 
-            <!-- Live Transcript Feed -->
             <div id="callTranscriptBox" class="flex-1 overflow-y-auto p-5 space-y-3">
               <div class="h-full flex flex-col items-center justify-center text-center text-zinc-400 space-y-2">
-                <svg class="w-9 h-9 text-zinc-300 dark:text-zinc-700" fill="none" stroke="currentColor" stroke-width="1.5" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M19 11a7 7 0 01-7 7m0 0a7 7 0 01-7-7m7 7v4m0 0H8m4 0h4m-4-8a3 3 0 01-3-3V5a3 3 0 116 0v6a3 3 0 01-3 3z"/></svg>
-                <p class="text-xs max-w-xs">Click <strong class="text-zinc-600 dark:text-zinc-300">Simulate Incoming Call</strong> to test the call permission popup and watch live Bangla + English call transcript here.</p>
+                <p class="text-xs max-w-xs">কাস্টমার যখন কল লিংকে ঢুকে AI-এর সাথে কথা বলবে, তখন প্রতিটা কথা এখানে লাইভ দেখা যাবে এবং কল শেষে উপরে সামারি চলে আসবে।</p>
               </div>
             </div>
-
-            <!-- Live Voice Mic & Text Input -->
-            <form onsubmit="submitCallSpeechText(event)" class="p-3.5 bg-white dark:bg-[#111113] border-t border-zinc-200/80 dark:border-zinc-800/80 flex items-center gap-2 shrink-0">
-              <button type="button" id="btnMicSpeak" onclick="toggleBanglaMic()" class="px-3.5 py-2.5 rounded-xl border border-zinc-200 dark:border-zinc-700 bg-zinc-50 hover:bg-zinc-100 dark:bg-zinc-900 text-xs font-semibold flex items-center gap-1.5 shrink-0 transition">
-                <span>🎤 Speak Bangla</span>
-              </button>
-              <input id="callSpeechInput" type="text" placeholder="Speak with mic or type what customer says on the call..." class="flex-1 bg-zinc-50 dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-xl px-3.5 py-2.5 text-sm focus:outline-none focus:border-zinc-400" />
-              <button id="btnCallSend" type="submit" class="px-5 py-2.5 rounded-xl bg-zinc-900 hover:bg-zinc-800 dark:bg-white dark:text-zinc-900 text-white text-sm font-medium transition">
-                Send
-              </button>
-            </form>
           </div>
         </div>
       </section>
@@ -803,7 +782,12 @@
       const autoAns = document.getElementById('toggleAutoAnswer');
       if (autoAns) autoAns.checked = Boolean(s.autoAnswerCalls);
 
-      document.getElementById('webhookUrlDisplay').value = (s.publicBaseUrl || window.location.origin).replace(/\/+$/, '') + '/webhook';
+      const baseForCall = (s.publicBaseUrl || window.location.origin).replace(/\/+$/, '');
+      document.getElementById('webhookUrlDisplay').value = baseForCall + '/webhook';
+      const callLinkBox = document.getElementById('customerCallLinkBox');
+      if (callLinkBox) callLinkBox.value = baseForCall + '/call';
+      const openCallBtn = document.getElementById('openCallLinkBtn');
+      if (openCallBtn) openCallBtn.href = baseForCall + '/call';
       if (document.activeElement?.closest('#tab-settings') == null) {
         document.getElementById('setVerifyToken').value = s.verifyToken || 'babuta_secret_2026';
         document.getElementById('setGeminiKey').value = s.geminiApiKey || '';
