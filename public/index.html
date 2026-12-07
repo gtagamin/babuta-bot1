@@ -850,6 +850,39 @@
             </div>
           </div>
         </div>
+
+        <!-- Brand Protection & Direct Mobile SMS Alerts Card -->
+        <div class="bg-white dark:bg-white/[0.04] border border-zinc-200/80 dark:border-white/10 rounded-2xl p-5 space-y-4">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h3 class="font-display text-sm font-bold">🚨 Direct Mobile SMS &amp; Brand Protection Alerts</h3>
+              <p class="text-xs text-zinc-500 dark:text-white/50 mt-0.5">কাস্টমার বাজে কথা বললে, নেগেটিভ কমেন্ট করলে বা নতুন অর্ডার এলে সরাসরি আপনার মোবাইলে SMS যাবে (BulkSMSBD — bKash-এ রিচার্জ করা যায়, কার্ড লাগে না)।</p>
+            </div>
+            <label class="inline-flex items-center gap-2 text-xs font-semibold cursor-pointer select-none">
+              <input id="setAutoHideNeg" type="checkbox" checked class="rounded accent-accent-500 w-4 h-4" />
+              <span>Auto-Hide Negative FB Comments</span>
+            </label>
+          </div>
+          <div class="grid grid-cols-1 md:grid-cols-4 gap-3">
+            <div>
+              <label class="block text-xs text-zinc-500 dark:text-white/55 mb-1">Your Mobile Number (SMS)</label>
+              <input id="setOwnerPhone" type="text" placeholder="017XXXXXXXX" class="w-full bg-zinc-50 dark:bg-white/[0.05] border border-zinc-200 dark:border-white/10 rounded-xl px-3 py-2 text-xs font-mono" />
+            </div>
+            <div>
+              <label class="block text-xs text-zinc-500 dark:text-white/55 mb-1">BulkSMSBD API Key</label>
+              <input id="setSmsApiKey" type="password" autocomplete="off" placeholder="From bulksmsbd.net" class="w-full bg-zinc-50 dark:bg-white/[0.05] border border-zinc-200 dark:border-white/10 rounded-xl px-3 py-2 text-xs font-mono" />
+            </div>
+            <div>
+              <label class="block text-xs text-zinc-500 dark:text-white/55 mb-1">SMS Sender ID</label>
+              <input id="setSmsSenderId" type="text" placeholder="8809617613541" class="w-full bg-zinc-50 dark:bg-white/[0.05] border border-zinc-200 dark:border-white/10 rounded-xl px-3 py-2 text-xs font-mono" />
+            </div>
+            <div class="flex items-end gap-2">
+              <button onclick="testOwnerAlert(this)" class="w-full py-2 rounded-xl border border-accent-500/40 text-accent-500 hover:bg-accent-500/10 text-xs font-semibold transition">
+                📲 Send Test Alert
+              </button>
+            </div>
+          </div>
+        </div>
       </section>
 
     </main>
@@ -978,7 +1011,7 @@
     }
 
     function toggleSecretVisibility(show) {
-      ['setGeminiKey', 'setGroqKey', 'setFbToken', 'setIgToken', 'setWaToken', 'setSfApiKey', 'setSfSecretKey'].forEach((id) => {
+      ['setGeminiKey', 'setGroqKey', 'setFbToken', 'setIgToken', 'setWaToken', 'setSfApiKey', 'setSfSecretKey', 'setSmsApiKey'].forEach((id) => {
         const el = document.getElementById(id);
         if (el) el.type = show ? 'text' : 'password';
       });
@@ -1033,6 +1066,10 @@
         document.getElementById('setDhakaFee').value = s.dhakaDeliveryCharge ?? 70;
         document.getElementById('setOutsideFee').value = s.outsideDhakaDeliveryCharge ?? 130;
         document.getElementById('setFollowUpMins').value = s.followUpMinutes ?? 30;
+        if (document.getElementById('setAutoHideNeg')) document.getElementById('setAutoHideNeg').checked = s.autoHideNegativeComments !== false;
+        if (document.getElementById('setOwnerPhone')) document.getElementById('setOwnerPhone').value = s.ownerAlertPhone || '';
+        if (document.getElementById('setSmsApiKey')) document.getElementById('setSmsApiKey').value = s.smsApiKey || '';
+        if (document.getElementById('setSmsSenderId')) document.getElementById('setSmsSenderId').value = s.smsSenderId || '8809617613541';
       }
       if (document.activeElement?.id !== 'setCustomInstructions') {
         document.getElementById('setCustomInstructions').value = s.customInstructions || '';
@@ -1991,6 +2028,23 @@
       loadState(true);
     }
 
+    async function testOwnerAlert(btn) {
+      await saveAllSettings(true);
+      const orig = btn.textContent;
+      btn.disabled = true;
+      btn.textContent = 'Sending...';
+      try {
+        const res = await fetch('/api/test-owner-alert', { method: 'POST' });
+        const data = await res.json();
+        showToast(`Alert sent via: ${(data.via || 'dashboard').toUpperCase()}!`);
+      } catch (err) {
+        showToast(err.message, 'error');
+      } finally {
+        btn.disabled = false;
+        btn.textContent = orig;
+      }
+    }
+
     async function saveAllSettings(silentToast = false) {
       const payload = {
         aiReplyEnabled: document.getElementById('toggleAiReply').checked,
@@ -2011,6 +2065,10 @@
         dhakaDeliveryCharge: Number(document.getElementById('setDhakaFee').value) || 70,
         outsideDhakaDeliveryCharge: Number(document.getElementById('setOutsideFee').value) || 130,
         followUpMinutes: Number(document.getElementById('setFollowUpMins').value) || 30,
+        autoHideNegativeComments: Boolean(document.getElementById('setAutoHideNeg')?.checked),
+        ownerAlertPhone: document.getElementById('setOwnerPhone')?.value || '',
+        smsApiKey: document.getElementById('setSmsApiKey')?.value || '',
+        smsSenderId: document.getElementById('setSmsSenderId')?.value || '8809617613541',
       };
       const res = await fetch('/api/settings', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
       if (res.ok) {

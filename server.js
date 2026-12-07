@@ -48,6 +48,11 @@ function getDefaultData() {
       publicBaseUrl: process.env.RENDER_EXTERNAL_URL || process.env.PUBLIC_BASE_URL || '',
       customInstructions: '',
       autoAnswerCalls: false,
+      autoHideNegativeComments: true,
+      ownerAlertPhone: process.env.OWNER_ALERT_PHONE || '',
+      smsApiKey: process.env.SMS_API_KEY || '',
+      smsSenderId: process.env.SMS_SENDER_ID || '8809617613541',
+      ownerMessengerPsid: process.env.OWNER_MESSENGER_PSID || '40104394845872748',
       vapiApiKey: process.env.VAPI_API_KEY || '',
       vapiPhoneNumberId: process.env.VAPI_PHONE_NUMBER_ID || '',
     },
@@ -285,6 +290,89 @@ function appendSessionHistory(session, role, text, extra = {}) {
   }
   session.lastInteractionAt = extra.timestamp ? new Date(extra.timestamp).getTime() : Date.now();
   saveData();
+}
+
+// ============================================================================
+// BRAND PROTECTION: NEGATIVE/ABUSIVE DETECTION + MOBILE SMS / OWNER ALERTS
+// ============================================================================
+
+const NEGATIVE_KEYWORDS_REGEX =
+  /(ফেক|প্রতারক|বাটপার|চোর|ধোকা|ধোঁকা|বাজে\s*কোয়ালিটি|বাজে\s*প্রোডাক্ট|নকল|ফালতু|খারাপ|হারামি|কুত্তা|শালা|মাদারচোদ|বাল|চুদ|মামলা|পুলিশ|রিপোর্ট|scam|fraud|fake|cheat|worst|trash|rubbish|garbage|pathetic|bastard|fuck|shit|bullshit|chor|batpar|baje|faltu)/i;
+
+function isNegativeOrAbusiveText(text) {
+  if (!text) return false;
+  return NEGATIVE_KEYWORDS_REGEX.test(String(text));
+}
+
+async function hideFacebookComment(commentId) {
+  const token = getEffectiveKey('fbPageToken', 'FB_PAGE_TOKEN');
+  if (!token || !commentId) return false;
+  try {
+    await axios.post(
+      `https://graph.facebook.com/${GRAPH_API_VERSION}/${commentId}`,
+      { is_hidden: true },
+      { params: { access_token: token }, timeout: 10000 }
+    );
+    return true;
+  } catch (err) {
+    console.error('[FB Hide Comment Error]:', err.response?.data || err.message);
+    return false;
+  }
+}
+
+async function sendOwnerMobileAlert({ title, body, category = 'alert' }) {
+  const alertText = `[BABUTA ${category.toUpperCase()}] ${title}\n${body}`;
+
+  // 1. Save in Dashboard Notifications Log
+  if (!Array.isArray(db.notifications)) db.notifications = [];
+  db.notifications.unshift({
+    id: `alert-${Date.now()}-${crypto.randomInt(100, 999)}`,
+    type: category,
+    title,
+    summary: body,
+    timestamp: new Date().toISOString(),
+    read: false,
+  });
+  if (db.notifications.length > 40) db.notifications = db.notifications.slice(0, 40);
+  saveData();
+
+  // 2. Direct Mobile SIM SMS via Bangladeshi BulkSMSBD API (if configured)
+  const phone = normalizeBdPhone(db.settings.ownerAlertPhone || process.env.OWNER_ALERT_PHONE || '');
+  const smsKey = getEffectiveKey('smsApiKey', 'SMS_API_KEY');
+  const senderId = (db.settings.smsSenderId || process.env.SMS_SENDER_ID || '8809617613541').trim();
+
+  if (phone && smsKey) {
+    try {
+      const smsMsg = `${title}: ${body}`.slice(0, 300);
+      await axios.get('http://bulksmsbd.net/api/smsapi', {
+        params: {
+          api_key: smsKey,
+          type: 'text',
+          number: '88' + phone,
+          senderid: senderId,
+          message: smsMsg,
+        },
+        timeout: 12000,
+      });
+      console.log(`[Owner Alert] Direct Mobile SMS sent to 88${phone}`);
+      return { via: 'sms' };
+    } catch (err) {
+      console.error('[Owner SMS Error]:', err.message);
+    }
+  }
+
+  // 3. Free Fallback: Send alert to Owner's own Facebook Messenger PSID (if configured)
+  const ownerPsid = (db.settings.ownerMessengerPsid || process.env.OWNER_MESSENGER_PSID || '').trim();
+  if (ownerPsid) {
+    try {
+      await sendMessengerText(ownerPsid, alertText);
+      console.log(`[Owner Alert] Sent via Messenger fallback to ${ownerPsid}`);
+      return { via: 'messenger' };
+    } catch (err) {
+      console.error('[Owner Messenger Alert Error]:', err.message);
+    }
+  }
+  return { via: 'dashboard_only' };
 }
 
 // ============================================================================
@@ -922,6 +1010,13 @@ async function handleAiAction(aiResult, channel, senderId) {
     meta.orderId = newOrder.id;
     meta.totalCod = newOrder.totalCod;
 
+    // Notify owner of new confirmed order
+    sendOwnerMobileAlert({
+      category: 'order',
+      title: `নতুন অর্ডার ${newOrder.id} (৳${newOrder.totalCod})`,
+      body: `${newOrder.customerName} (${newOrder.phone}) - ${newOrder.productName} | ${newOrder.address}`,
+    }).catch(() => {});
+
     if (db.settings.autoSteadfast) {
       try {
         const sf = await sendOrderToSteadfast(newOrder);
@@ -1255,6 +1350,15 @@ async function handleMessengerEvent(event) {
     }
   );
 
+  // Brand Protection: Alert Owner Mobile if customer sends abusive/angry message!
+  if (isNegativeOrAbusiveText(text)) {
+    sendOwnerMobileAlert({
+      category: 'negative_chat',
+      title: `🚨 ইনবক্সে নেগেটিভ/বাজে মেসেজ (${session.customerName || senderId})`,
+      body: `কাস্টমার লিখেছে: "${String(text).slice(0, 180)}"`,
+    }).catch(() => {});
+  }
+
   if (!db.settings.aiReplyEnabled || session.aiPaused) return;
 
   try {
@@ -1343,6 +1447,20 @@ async function handleFbCommentEvent(pageId, changeValue) {
     message: commentText,
     meta: { commentId, postId: changeValue.post_id },
   });
+
+  // Brand Protection: Detect Negative / Abusive Facebook Post Comments!
+  if (isNegativeOrAbusiveText(commentText)) {
+    let hidden = false;
+    if (db.settings.autoHideNegativeComments !== false) {
+      hidden = await hideFacebookComment(commentId);
+    }
+    sendOwnerMobileAlert({
+      category: 'negative_comment',
+      title: `🛡️ পেজ পোস্টে নেগেটিভ কমেন্ট (${commenterName})${hidden ? ' [Auto-Hidden]' : ''}`,
+      body: `কমেন্ট: "${String(commentText).slice(0, 180)}"`,
+    }).catch(() => {});
+    if (hidden) return;
+  }
 
   try {
     const aiResult = await generateAiSalesReply({
@@ -2196,6 +2314,11 @@ app.post('/api/settings', (req, res) => {
     'publicBaseUrl',
     'customInstructions',
     'autoAnswerCalls',
+    'autoHideNegativeComments',
+    'ownerAlertPhone',
+    'smsApiKey',
+    'smsSenderId',
+    'ownerMessengerPsid',
     'vapiApiKey',
     'vapiPhoneNumberId',
   ];
@@ -2204,7 +2327,7 @@ app.post('/api/settings', (req, res) => {
     if (incoming[key] !== undefined) {
       if (['dhakaDeliveryCharge', 'outsideDhakaDeliveryCharge', 'followUpMinutes'].includes(key)) {
         db.settings[key] = Number(incoming[key]) || 0;
-      } else if (['aiReplyEnabled', 'voiceReplyEnabled', 'commentReplyEnabled', 'autoSteadfast', 'autoAnswerCalls'].includes(key)) {
+      } else if (['aiReplyEnabled', 'voiceReplyEnabled', 'commentReplyEnabled', 'autoSteadfast', 'autoAnswerCalls', 'autoHideNegativeComments'].includes(key)) {
         db.settings[key] = Boolean(incoming[key]);
       } else {
         db.settings[key] = String(incoming[key]).trim();
@@ -2807,6 +2930,16 @@ app.post('/api/tts', async (req, res) => {
 // Public Customer AI Voice Call Page
 app.get('/call', (req, res) => {
   res.sendFile(path.join(__dirname, 'public', 'call.html'));
+});
+
+// Test Owner Mobile SMS / Alert button
+app.post('/api/test-owner-alert', async (req, res) => {
+  const result = await sendOwnerMobileAlert({
+    category: 'test',
+    title: 'BABUTA AI Alert Test',
+    body: 'আপনার মোবাইল অ্যালার্ট সিস্টেম ১০০% চালু আছে! নেগেটিভ কমেন্ট, বাজে মেসেজ বা নতুন অর্ডার এলেই অ্যালার্ট পাবেন।',
+  });
+  res.json({ success: true, ...result });
 });
 
 // Fallback to SPA
