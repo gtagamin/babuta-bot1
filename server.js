@@ -2206,6 +2206,36 @@ app.post('/api/settings', (req, res) => {
   res.json({ success: true, settings: db.settings });
 });
 
+// Smart Fallback Parser: converts plain-text ChatGPT product info into structured Master Biodata JSON
+app.post('/api/parse-product-text', async (req, res) => {
+  const { rawText } = req.body || {};
+  if (!rawText || !String(rawText).trim()) {
+    return res.status(400).json({ success: false, error: 'Paste text first.' });
+  }
+  const apiKey = getEffectiveKey('geminiApiKey', 'GEMINI_API_KEY');
+  if (!apiKey) return res.status(400).json({ success: false, error: 'Gemini API key missing.' });
+
+  try {
+    const ai = new GoogleGenAI({ apiKey });
+    const prompt = `Extract all product biodata from the text below into a strict JSON object with these exact keys (use "" for missing text fields and 0 for missing numbers):
+{"name":"","sku":"","category":"","brandOrigin":"","stockStatus":"In Stock","gender":"Unisex (Baby Boy & Girl)","askingPrice":0,"lowestPrice":0,"mrpPrice":0,"comboOffer":"","wholesalePrice":"","sizes":"","ageGroup":"","season":"","dimensions":"","weightGsm":"","fabric":"","innerLining":"","padding":"","closureStyle":"","includedItems":"","notIncluded":"","washCare":"","colors":"","sellingPoints":"","productFaq":"","returnPolicy":"","details":""}
+
+TEXT:
+${String(rawText).slice(0, 8000)}`;
+
+    const response = await ai.models.generateContent({
+      model: GEMINI_MODEL,
+      contents: [prompt],
+      config: { responseMimeType: 'application/json', temperature: 0.1 },
+    });
+    const parsed = parseJsonSafely(response.text || '');
+    if (!parsed) return res.status(400).json({ success: false, error: 'Could not parse text.' });
+    res.json({ success: true, data: parsed });
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
 // Products CRUD (Master Product Biodata + Color-Mapped Photos + 1-Time Ad Video Index)
 function normalizeProductPayload(b, existing = {}) {
   const ask = b.askingPrice !== undefined ? Number(b.askingPrice) : existing.askingPrice || 0;

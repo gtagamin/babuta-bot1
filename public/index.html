@@ -463,6 +463,32 @@
             <div class="p-6 overflow-y-auto space-y-6 scroll-smooth">
               <input type="hidden" id="prodId" />
 
+              <!-- MAGIC AUTO-FILL FROM CHATGPT PANEL -->
+              <div class="rounded-2xl p-4 bg-accent-500/[0.08] border border-accent-500/30 space-y-3">
+                <div class="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <div class="text-xs font-bold text-accent-500 dark:text-accent-400">✨ ChatGPT থেকে ১-ক্লিকে অটো-ফিল করুন</div>
+                    <p class="text-[11px] text-zinc-600 dark:text-white/60">১) প্রম্পট কপি করে আপনার ChatGPT-তে দিন → ২) ChatGPT-র উত্তর নিচে পেস্ট করে Auto-Fill চাপুন — সব ৭টা সেকশন নিজেই বসে যাবে!</p>
+                  </div>
+                  <div class="flex items-center gap-2">
+                    <button type="button" onclick="copyChatGptProductPrompt()" class="px-3 py-1.5 rounded-xl bg-accent-500 hover:bg-accent-600 text-white text-xs font-semibold transition">
+                      📋 Copy ChatGPT Prompt
+                    </button>
+                    <button type="button" onclick="toggleChatGptPasteBox()" class="px-3 py-1.5 rounded-xl border border-accent-500/40 text-accent-600 dark:text-accent-400 text-xs font-semibold hover:bg-accent-500/10 transition">
+                      ⚡ Paste &amp; Auto-Fill
+                    </button>
+                  </div>
+                </div>
+                <div id="chatgptPasteWrap" class="hidden space-y-2 pt-1">
+                  <textarea id="chatgptRawInput" rows="4" placeholder="ChatGPT যে JSON বা বাংলা/ইংরেজি উত্তর দিয়েছে, সেটা হুবহু এখানে পেস্ট করুন..." class="w-full bg-white dark:bg-warm-950 border border-accent-500/30 rounded-xl px-3 py-2 text-xs font-mono focus:outline-none focus:border-accent-500"></textarea>
+                  <div class="flex justify-end">
+                    <button type="button" onclick="applyChatGptAutoFill(this)" class="px-4 py-1.5 rounded-xl bg-accent-500 hover:bg-accent-600 text-white text-xs font-bold transition">
+                      ⚡ Auto-Fill All 7 Sections Now
+                    </button>
+                  </div>
+                </div>
+              </div>
+
               <!-- SECTION 1: IDENTITY -->
               <div id="sec-1" class="rounded-2xl p-5 bg-zinc-50/70 dark:bg-white/[0.03] border border-zinc-200/70 dark:border-white/10 space-y-4">
                 <div class="text-xs font-bold uppercase tracking-wider text-accent-500">Section 1 — Identity &amp; Classification (প্রোডাক্ট পরিচিতি)</div>
@@ -1459,6 +1485,128 @@
         const data = await res.json();
         showToast(`Sent: ${data.sent}, Failed: ${data.failed}`);
         loadState(true);
+      } catch (err) {
+        showToast(err.message, 'error');
+      } finally {
+        btn.disabled = false;
+        btn.textContent = orig;
+      }
+    }
+
+    const CHATGPT_PRODUCT_PROMPT = `আমার এই প্রোডাক্টের সম্পূর্ণ বায়োডাটা নিচের ঠিক এই JSON ফরম্যাটে (বাংলায়, এবং দাম সংখ্যায়) সাজিয়ে দাও যাতে আমি সরাসরি আমার BABUTA AI ওয়েবসাইটে পেস্ট করে অটো-ফিল করতে পারি। যে ফিল্ডটা এই প্রোডাক্টের জন্য প্রযোজ্য না সেটা "" (খালি) রাখো। শুধু JSON কোড ব্লকটা দেবে:
+
+{
+  "name": "প্রোডাক্টের পুরো নাম",
+  "sku": "শর্ট কোড (যেমন BBT-01)",
+  "category": "ক্যাটাগরি (যেমন Baby Blanket / Bathrobe Set)",
+  "brandOrigin": "ব্র্যান্ড / অরিজিন (যেমন BABUTA Own Production)",
+  "stockStatus": "In Stock",
+  "gender": "Unisex (Baby Boy & Girl)",
+  "askingPrice": 850,
+  "lowestPrice": 750,
+  "mrpPrice": 0,
+  "comboOffer": "২টা বা তার বেশি নিলে কোনো অফার থাকলে",
+  "wholesalePrice": "পাইকারি রেট থাকলে",
+  "sizes": "সাইজসমূহ (যেমন 0-12 Months)",
+  "ageGroup": "কোন বয়সের বাবুর জন্য",
+  "season": "কোন সিজনে পরানো যাবে",
+  "dimensions": "লম্বা ও চওড়ার মাপ (যদি থাকে)",
+  "weightGsm": "ওজন বা GSM (যদি থাকে)",
+  "fabric": "বাইরের আসল ফেব্রিকের বিবরণ",
+  "innerLining": "ভিতরের কাপড় (যদি থাকে)",
+  "padding": "প্যাডিং (না থাকলে খালি রাখো)",
+  "closureStyle": "হুড / বেল্ট / চেইন / ডিজাইন",
+  "includedItems": "প্যাকেজে যা যা থাকছে",
+  "notIncluded": "যা যা থাকছে না (যেমন জুতা নেই)",
+  "washCare": "ধোয়ার নিয়ম ও রঙের গ্যারান্টি",
+  "colors": "সব কালারের নাম কমা দিয়ে",
+  "sellingPoints": "কেন কাস্টমার আমাদের থেকেই কিনবে (আসল পয়েন্ট, কোনো fake buzzword না)",
+  "productFaq": "কাস্টমারের কমন প্রশ্ন ও উত্তর (ঘামবে কি না, র‍্যাশ হবে কি না ইত্যাদি)",
+  "returnPolicy": "ডেলিভারি ম্যানের সামনে চেক করে রিটার্ন পলিসি",
+  "details": "অতিরিক্ত কোনো গুরুত্বপূর্ণ তথ্য"
+}`;
+
+    function copyChatGptProductPrompt() {
+      navigator.clipboard.writeText(CHATGPT_PRODUCT_PROMPT).then(() => {
+        showToast('Prompt copied! এখন ChatGPT-তে পেস্ট করে উত্তরটা এনে নিচে Paste করুন।');
+        document.getElementById('chatgptPasteWrap').classList.remove('hidden');
+      });
+    }
+
+    function toggleChatGptPasteBox() {
+      document.getElementById('chatgptPasteWrap').classList.toggle('hidden');
+      document.getElementById('chatgptRawInput').focus();
+    }
+
+    function populateProductFieldsFromData(d) {
+      const setVal = (id, v) => {
+        const el = document.getElementById(id);
+        if (el && v !== undefined && v !== null && String(v).trim() !== '') el.value = v;
+      };
+      setVal('prodName', d.name);
+      setVal('prodSku', d.sku);
+      setVal('prodCategory', d.category);
+      setVal('prodBrandOrigin', d.brandOrigin);
+      setVal('prodStock', d.stockStatus);
+      setVal('prodGender', d.gender);
+      if (d.askingPrice) setVal('prodAsking', d.askingPrice);
+      if (d.lowestPrice) setVal('prodLowest', d.lowestPrice);
+      if (d.mrpPrice) setVal('prodMrp', d.mrpPrice);
+      setVal('prodCombo', d.comboOffer);
+      setVal('prodWholesale', d.wholesalePrice);
+      setVal('prodSizes', d.sizes);
+      setVal('prodAgeGroup', d.ageGroup);
+      setVal('prodSeason', d.season);
+      setVal('prodDimensions', d.dimensions);
+      setVal('prodWeightGsm', d.weightGsm);
+      setVal('prodFabric', d.fabric);
+      setVal('prodInnerLining', d.innerLining);
+      setVal('prodPadding', d.padding);
+      setVal('prodClosure', d.closureStyle);
+      setVal('prodIncluded', d.includedItems);
+      setVal('prodNotIncluded', d.notIncluded);
+      setVal('prodWashCare', d.washCare);
+      setVal('prodColors', d.colors);
+      setVal('prodSellingPoints', d.sellingPoints);
+      setVal('prodFaq', d.productFaq);
+      setVal('prodReturnPolicy', d.returnPolicy);
+      setVal('prodDetails', d.details);
+    }
+
+    async function applyChatGptAutoFill(btn) {
+      const raw = document.getElementById('chatgptRawInput').value.trim();
+      if (!raw) return showToast('আগে ChatGPT-র উত্তরটা বক্সে পেস্ট করুন', 'error');
+
+      // 1. Try instant local JSON extraction (0 AI calls!)
+      let cleaned = raw.replace(/^```(?:json)?\s*/i, '').replace(/```\s*$/i, '').trim();
+      const firstBrace = cleaned.indexOf('{');
+      const lastBrace = cleaned.lastIndexOf('}');
+      if (firstBrace !== -1 && lastBrace > firstBrace) {
+        try {
+          const parsed = JSON.parse(cleaned.slice(firstBrace, lastBrace + 1));
+          populateProductFieldsFromData(parsed);
+          document.getElementById('chatgptPasteWrap').classList.add('hidden');
+          document.getElementById('chatgptRawInput').value = '';
+          return showToast('✨ সব ৭টা সেকশন অটো-ফিল হয়ে গেছে! এখন ছবি অ্যাড করে Save চাপুন।');
+        } catch {}
+      }
+
+      // 2. Fallback: If user pasted normal Bangla/English text instead of JSON, parse with AI!
+      const orig = btn.textContent;
+      btn.disabled = true;
+      btn.textContent = 'Parsing text...';
+      try {
+        const res = await fetch('/api/parse-product-text', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ rawText: raw }),
+        });
+        const data = await res.json();
+        if (!res.ok || !data.success) throw new Error(data.error || 'Could not parse');
+        populateProductFieldsFromData(data.data);
+        document.getElementById('chatgptPasteWrap').classList.add('hidden');
+        document.getElementById('chatgptRawInput').value = '';
+        showToast('✨ সব ৭টা সেকশন অটো-ফিল হয়ে গেছে! এখন ছবি অ্যাড করে Save চাপুন।');
       } catch (err) {
         showToast(err.message, 'error');
       } finally {
