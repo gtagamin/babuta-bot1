@@ -29,6 +29,7 @@ function getDefaultData() {
   return {
     settings: {
       aiReplyEnabled: true,
+      voiceReplyEnabled: true,
       commentReplyEnabled: true,
       autoSteadfast: false,
       verifyToken: process.env.VERIFY_TOKEN || 'babuta_secret_2026',
@@ -699,6 +700,65 @@ async function sendMessengerText(psid, text) {
   );
 }
 
+async function sendMessengerAudio(psid, audioUrl) {
+  const token = getEffectiveKey('fbPageToken', 'FB_PAGE_TOKEN');
+  if (!token || !audioUrl) return;
+
+  await axios.post(
+    `https://graph.facebook.com/${GRAPH_API_VERSION}/me/messages`,
+    {
+      messaging_type: 'RESPONSE',
+      recipient: { id: psid },
+      message: {
+        attachment: {
+          type: 'audio',
+          payload: { url: audioUrl, is_reusable: false },
+        },
+      },
+    },
+    { params: { access_token: token }, timeout: 20000 }
+  );
+}
+
+async function generateBanglaVoiceFile(text) {
+  const apiKey = getEffectiveKey('geminiApiKey', 'GEMINI_API_KEY');
+  if (!apiKey || !text) return null;
+
+  // Strip emojis & bullet symbols so TTS reads pure natural Bengali
+  const cleanSpoken = String(text)
+    .replace(/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}•✅❌👉📞🎤📷❤️✨🧸💰🚚📦💵😊]/gu, '')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, 500);
+  if (!cleanSpoken) return null;
+
+  const ai = new GoogleGenAI({ apiKey });
+  const response = await ai.models.generateContent({
+    model: 'gemini-2.5-flash-preview-tts',
+    contents: [{ parts: [{ text: cleanSpoken }] }],
+    config: {
+      responseModalities: ['AUDIO'],
+      speechConfig: {
+        voiceConfig: {
+          prebuiltVoiceConfig: { voiceName: 'Kore' },
+        },
+      },
+    },
+  });
+
+  const inline = response.candidates?.[0]?.content?.parts?.[0]?.inlineData;
+  if (!inline?.data) return null;
+
+  const pcm = Buffer.from(inline.data, 'base64');
+  const wav = pcmToWav(pcm, 24000, 1, 16);
+  const filename = `voice-${Date.now()}-${crypto.randomInt(1000, 9999)}.wav`;
+  fs.writeFileSync(path.join(UPLOADS_DIR, filename), wav);
+
+  const relUrl = `/uploads/${filename}`;
+  const publicUrl = resolvePublicImageUrl(relUrl);
+  return { relUrl, publicUrl };
+}
+
 async function sendMessengerImage(psid, imageUrl) {
   const token = getEffectiveKey('fbPageToken', 'FB_PAGE_TOKEN');
   if (!token || !imageUrl) return;
@@ -928,6 +988,21 @@ async function handleMessengerEvent(event) {
     const meta = await handleAiAction(aiResult, 'messenger', senderId);
     await sendMessengerText(senderId, aiResult.replyText);
 
+    // If customer sent a voice message and Voice Reply is ON, also send a real Bangla Voice Note!
+    let sentAudioRelUrl = null;
+    if (audioAttachment && db.settings.voiceReplyEnabled) {
+      try {
+        const voiceFile = await generateBanglaVoiceFile(aiResult.replyText);
+        if (voiceFile?.publicUrl && /^https?:\/\//i.test(voiceFile.publicUrl)) {
+          await sendMessengerAudio(senderId, voiceFile.publicUrl);
+          sentAudioRelUrl = voiceFile.relUrl;
+          console.log('[Messenger] Sent Bangla AI Voice Note:', voiceFile.publicUrl);
+        }
+      } catch (vErr) {
+        console.error('[Messenger Voice Note Reply Error]:', vErr.response?.data || vErr.message);
+      }
+    }
+
     const imageUrls = getProductImagesToSend(aiResult.sendProductImages);
     for (const imgUrl of imageUrls) {
       await sendMessengerImage(senderId, imgUrl).catch((e) =>
@@ -935,14 +1010,17 @@ async function handleMessengerEvent(event) {
       );
     }
 
-    appendSessionHistory(session, 'model', aiResult.replyText);
+    appendSessionHistory(session, 'model', aiResult.replyText, {
+      imageUrl: imageUrls[0] || null,
+      audioUrl: sentAudioRelUrl,
+    });
     addChatLog({
       channel: 'messenger',
       senderId,
       direction: 'out',
       message: aiResult.replyText,
       imageUrl: imageUrls[0] || null,
-      meta: { ...meta, matchedProductId: aiResult.matchedProductId || null },
+      meta: { ...meta, matchedProductId: aiResult.matchedProductId || null, sentVoiceNote: Boolean(sentAudioRelUrl) },
     });
   } catch (err) {
     console.error('[Messenger Handler Error]:', err.response?.data || err.message);
@@ -1712,6 +1790,7 @@ app.post('/api/settings', (req, res) => {
   const incoming = req.body || {};
   const allowedKeys = [
     'aiReplyEnabled',
+    'voiceReplyEnabled',
     'commentReplyEnabled',
     'autoSteadfast',
     'verifyToken',
@@ -1736,7 +1815,7 @@ app.post('/api/settings', (req, res) => {
     if (incoming[key] !== undefined) {
       if (['dhakaDeliveryCharge', 'outsideDhakaDeliveryCharge', 'followUpMinutes'].includes(key)) {
         db.settings[key] = Number(incoming[key]) || 0;
-      } else if (['aiReplyEnabled', 'commentReplyEnabled', 'autoSteadfast', 'autoAnswerCalls'].includes(key)) {
+      } else if (['aiReplyEnabled', 'voiceReplyEnabled', 'commentReplyEnabled', 'autoSteadfast', 'autoAnswerCalls'].includes(key)) {
         db.settings[key] = Boolean(incoming[key]);
       } else {
         db.settings[key] = String(incoming[key]).trim();

@@ -149,6 +149,12 @@
           <div class="w-8 h-4.5 bg-zinc-300 dark:bg-zinc-700 rounded-full peer peer-checked:bg-zinc-900 dark:peer-checked:bg-white relative transition-colors after:content-[''] after:absolute after:top-0.5 after:left-0.5 after:bg-white dark:after:bg-zinc-900 after:rounded-full after:h-3.5 after:w-3.5 after:transition-all peer-checked:after:translate-x-3.5"></div>
         </label>
 
+        <label class="hidden sm:flex items-center gap-2 px-3 py-1.5 rounded-lg border border-zinc-200 dark:border-zinc-800 bg-zinc-50/70 dark:bg-zinc-900 cursor-pointer select-none">
+          <span class="text-xs font-medium text-zinc-700 dark:text-zinc-300">Voice Reply</span>
+          <input id="toggleVoiceReply" onchange="saveAllSettings(true)" type="checkbox" class="sr-only peer" />
+          <div class="w-8 h-4.5 bg-zinc-300 dark:bg-zinc-700 rounded-full peer peer-checked:bg-zinc-900 dark:peer-checked:bg-white relative transition-colors after:content-[''] after:absolute after:top-0.5 after:left-0.5 after:bg-white dark:after:bg-zinc-900 after:rounded-full after:h-3.5 after:w-3.5 after:transition-all peer-checked:after:translate-x-3.5"></div>
+        </label>
+
         <label class="hidden lg:flex items-center gap-2 px-3 py-1.5 rounded-lg border border-zinc-200 dark:border-zinc-800 bg-zinc-50/70 dark:bg-zinc-900 cursor-pointer select-none">
           <span class="text-xs font-medium text-zinc-700 dark:text-zinc-300">FB Comments</span>
           <input id="toggleCommentReply" onchange="saveAllSettings(true)" type="checkbox" class="sr-only peer" />
@@ -777,6 +783,8 @@
       document.getElementById('badgeRules').textContent = (appState.trainingRules || []).length;
 
       document.getElementById('toggleAiReply').checked = Boolean(s.aiReplyEnabled);
+      const vr = document.getElementById('toggleVoiceReply');
+      if (vr) vr.checked = s.voiceReplyEnabled !== false;
       document.getElementById('toggleCommentReply').checked = Boolean(s.commentReplyEnabled);
       document.getElementById('toggleAutoSteadfast').checked = Boolean(s.autoSteadfast);
       const autoAns = document.getElementById('toggleAutoAnswer');
@@ -1725,6 +1733,7 @@
     async function saveAllSettings(silentToast = false) {
       const payload = {
         aiReplyEnabled: document.getElementById('toggleAiReply').checked,
+        voiceReplyEnabled: document.getElementById('toggleVoiceReply') ? document.getElementById('toggleVoiceReply').checked : true,
         commentReplyEnabled: document.getElementById('toggleCommentReply').checked,
         autoSteadfast: document.getElementById('toggleAutoSteadfast').checked,
         verifyToken: document.getElementById('setVerifyToken').value,
