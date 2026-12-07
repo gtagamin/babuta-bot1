@@ -35,6 +35,7 @@ function getDefaultData() {
       autoSteadfast: false,
       verifyToken: process.env.VERIFY_TOKEN || 'babuta_secret_2026',
       geminiApiKey: process.env.GEMINI_API_KEY || '',
+      groqApiKey: process.env.GROQ_API_KEY || '',
       fbPageToken: process.env.FB_PAGE_TOKEN || '',
       igAccessToken: process.env.IG_ACCESS_TOKEN || '',
       waAccessToken: process.env.WA_ACCESS_TOKEN || '',
@@ -496,6 +497,132 @@ function parseJsonSafely(text) {
   }
 }
 
+function tryInstantReply(userText, hasMedia = false) {
+  if (hasMedia || !userText) return null;
+  const raw = String(userText).trim();
+  const lower = raw.toLowerCase();
+
+  // Never intercept if customer is bargaining, giving phone number/address, or cancelling
+  if (
+    /01\d{9}/.test(raw.replace(/[^\d]/g, '')) ||
+    /(কম|ডিসকাউন্ট|discount|kom|cancel|ক্যানসেল|অর্ডার|order|নিবো|nibo|দাও|den|pathan|পাঠান|\d{3,4})/i.test(raw) ||
+    raw.length > 75
+  ) {
+    return null;
+  }
+
+  const dhakaFee = Number(db.settings.dhakaDeliveryCharge) || 70;
+  const outsideFee = Number(db.settings.outsideDhakaDeliveryCharge) || 130;
+
+  // 1. Pure Greeting (Hi / Hello / Assalamu Alaikum)
+  if (/^(hi+|he+llo+|hlw|hey|assalamu\s*alaikum|salam|সালাম|আসসালামু\s*আলাইকুম|হাই|হ্যালো|ভাই|ভাইয়া|আপু)[!.?❤️🙏\s]*$/i.test(raw)) {
+    const prodLines = db.products
+      .map((p) => `🧸 ${p.name}\n• দাম: ${p.askingPrice} টাকা\n• সাইজ: ${p.sizes || 'Standard'}`)
+      .join('\n\n');
+    return {
+      replyText:
+        `আসসালামু আলাইকুম ❤️ BABUTA-তে স্বাগতম!\n\n` +
+        `${prodLines}\n\n` +
+        `🚚 ডেলিভারি চার্জ: ঢাকায় ${dhakaFee} টাকা, ঢাকার বাইরে ${outsideFee} টাকা\n` +
+        `✅ ১০০% ওপেন-বক্স ক্যাশ অন ডেলিভারি (চেক করে টাকা দেবেন)\n\n` +
+        `কোন প্রোডাক্টটির ছবি বা বিস্তারিত দেখতে চান বলবেন কি? ✨`,
+      sendProductImages: [],
+      matchedProductId: null,
+      customerAskedPrice: false,
+      action: 'none',
+      orderData: null,
+      engine: 'instant_zero_quota',
+    };
+  }
+
+  // 2. Delivery Charge Only Question
+  if (/(delivery\s*charge|ডেলিভারি\s*চার্জ|ডেলিভারি\s*কত|delivery\s*koto)/i.test(lower)) {
+    return {
+      replyText:
+        `আসসালামু আলাইকুম ❤️\n\n` +
+        `🚚 আমাদের ডেলিভারি চার্জ:\n` +
+        `• ঢাকার ভিতরে: ${dhakaFee} টাকা\n` +
+        `• ঢাকার বাইরে: ${outsideFee} টাকা\n\n` +
+        `✅ কোনো অ্যাডভান্স লাগবে না — ১০০% ওপেন-বক্স ক্যাশ অন ডেলিভারি! ডেলিভারি ম্যানের সামনে প্রোডাক্ট চেক করে তারপর টাকা দেবেন। ✨`,
+      sendProductImages: [],
+      matchedProductId: null,
+      customerAskedPrice: true,
+      action: 'none',
+      orderData: null,
+      engine: 'instant_zero_quota',
+    };
+  }
+
+  // 3. Simple Price or Photo Request (no bargaining)
+  const asksPhoto = /(ছবি|পিক|ফটো|pic|photo|image|color|কালার)/i.test(lower);
+  const asksPrice = /(দাম|কত|টাকা|price|dam|koto|pp|details|বিস্তারিত)/i.test(lower);
+  if (asksPhoto || asksPrice) {
+    let matched = db.products.filter((p) => {
+      const n = p.name.toLowerCase();
+      if (/(blanket|wrap|sherpa|ব্ল্যাঙ্কেট|শেরপা|র‍্যাপ)/i.test(lower) && n.includes('wrap')) return true;
+      if (/(bathrobe|cap|বাথরোব|ক্যাপ)/i.test(lower) && n.includes('bathrobe')) return true;
+      return false;
+    });
+    if (matched.length === 0) matched = db.products;
+
+    const detailsBlock = matched
+      .map(
+        (p) =>
+          `🧸 ${p.name}\n` +
+          `• বিবরণ: ${p.details}\n` +
+          `• সাইজ: ${p.sizes || 'Standard'}\n` +
+          `• কালার: ${p.colors || 'Assorted'}\n` +
+          `💰 দাম: ${p.askingPrice} টাকা`
+      )
+      .join('\n\n');
+
+    return {
+      replyText:
+        `আসসালামু আলাইকুম ❤️\n\n` +
+        `${detailsBlock}\n\n` +
+        `🚚 ডেলিভারি চার্জ:\n` +
+        `• ঢাকার ভিতরে: ${dhakaFee} টাকা\n` +
+        `• ঢাকার বাইরে: ${outsideFee} টাকা\n\n` +
+        `✅ ১০০% ওপেন-বক্স ক্যাশ অন ডেলিভারি!\n` +
+        `অর্ডার করতে চাইলে আপনার নাম, ফোন নম্বর ও ঠিকানা দিলেই হবে ✨`,
+      sendProductImages: asksPhoto ? matched.map((p) => p.id) : [],
+      matchedProductId: matched[0]?.id || null,
+      customerAskedPrice: true,
+      action: 'none',
+      orderData: null,
+      engine: 'instant_zero_quota',
+    };
+  }
+
+  return null;
+}
+
+async function callGroqFallback(systemInstruction, userPrompt) {
+  const groqKey = getEffectiveKey('groqApiKey', 'GROQ_API_KEY');
+  if (!groqKey) return null;
+
+  const res = await axios.post(
+    'https://api.groq.com/openai/v1/chat/completions',
+    {
+      model: 'llama-3.3-70b-versatile',
+      temperature: 0.45,
+      response_format: { type: 'json_object' },
+      messages: [
+        { role: 'system', content: systemInstruction },
+        { role: 'user', content: userPrompt },
+      ],
+    },
+    {
+      headers: {
+        Authorization: `Bearer ${groqKey}`,
+        'Content-Type': 'application/json',
+      },
+      timeout: 20000,
+    }
+  );
+  return res.data?.choices?.[0]?.message?.content || '';
+}
+
 async function generateAiSalesReply({
   channel,
   senderId,
@@ -504,13 +631,23 @@ async function generateAiSalesReply({
   audioPart = null,
   isComment = false,
 }) {
-  const apiKey = getEffectiveKey('geminiApiKey', 'GEMINI_API_KEY');
-  if (!apiKey) {
-    throw new Error('Gemini API Key is not configured in Dashboard Settings or .env');
+  // Layer 0: Smart Instant Reply (0 AI calls for simple Hi / Price / Photo / Delivery queries!)
+  if (!isComment && !imagePart && !audioPart) {
+    const instant = tryInstantReply(userText, false);
+    if (instant) {
+      console.log('[AI Engine] Handled via Smart Instant Reply (0 AI quota used)');
+      return instant;
+    }
   }
 
-  const ai = new GoogleGenAI({ apiKey });
+  const apiKey = getEffectiveKey('geminiApiKey', 'GEMINI_API_KEY');
+  const groqKey = getEffectiveKey('groqApiKey', 'GROQ_API_KEY');
+  if (!apiKey && !groqKey) {
+    throw new Error('Gemini API Key (or Groq Backup Key) is not configured in Settings');
+  }
+
   const session = getOrCreateSession(channel, senderId);
+  const systemInstruction = buildSystemInstruction();
 
   const historyLines = session.history
     .slice(-10)
@@ -518,12 +655,8 @@ async function generateAiSalesReply({
     .join('\n');
 
   const promptParts = [];
-  if (imagePart) {
-    promptParts.push(imagePart);
-  }
-  if (audioPart) {
-    promptParts.push(audioPart);
-  }
+  if (imagePart) promptParts.push(imagePart);
+  if (audioPart) promptParts.push(audioPart);
 
   const contextPrefix = isComment
     ? `This is a PUBLIC Facebook Page Post Comment from a customer. Give a helpful, warm reply (and remember we will also inbox them details).`
@@ -542,33 +675,72 @@ async function generateAiSalesReply({
 
   promptParts.push(userPrompt);
 
-  const response = await ai.models.generateContent({
-    model: GEMINI_MODEL,
-    contents: promptParts,
-    config: {
-      systemInstruction: buildSystemInstruction(),
-      responseMimeType: 'application/json',
-      temperature: 0.45,
-    },
-  });
+  let rawText = '';
+  let usedEngine = GEMINI_MODEL;
 
-  const rawText = response.text || '';
+  // Layer 1 & 2: Gemini 2.5 Flash -> automatic fallback to Gemini 2.5 Flash-Lite
+  if (apiKey) {
+    const ai = new GoogleGenAI({ apiKey });
+    const geminiModels = [GEMINI_MODEL, 'gemini-2.5-flash-lite'];
+    let lastErr = null;
+
+    for (const modelName of geminiModels) {
+      try {
+        const response = await ai.models.generateContent({
+          model: modelName,
+          contents: promptParts,
+          config: {
+            systemInstruction,
+            responseMimeType: 'application/json',
+            temperature: 0.45,
+          },
+        });
+        rawText = response.text || '';
+        usedEngine = modelName;
+        lastErr = null;
+        break;
+      } catch (err) {
+        lastErr = err;
+        console.warn(`[AI Failover] ${modelName} failed (${err.message?.slice(0, 120)}), trying next backup...`);
+      }
+    }
+
+    // Layer 3: Groq Free API backup (if both Gemini models hit rate limits & no media)
+    if (lastErr && groqKey && !imagePart && !audioPart) {
+      try {
+        rawText = await callGroqFallback(systemInstruction, userPrompt);
+        usedEngine = 'groq-llama-3.3-70b';
+        lastErr = null;
+        console.log('[AI Failover] Succeeded using Groq Free Backup API');
+      } catch (gErr) {
+        console.error('[AI Failover] Groq backup also failed:', gErr.message);
+      }
+    }
+
+    if (lastErr && !rawText) throw lastErr;
+  } else if (groqKey) {
+    rawText = await callGroqFallback(systemInstruction, userPrompt);
+    usedEngine = 'groq-llama-3.3-70b';
+  }
+
   const parsed = parseJsonSafely(rawText);
 
   if (!parsed || !parsed.replyText) {
     return {
       replyText:
         rawText.trim() ||
-        'আসসালামু আলাইকুম! BABUTA-তে স্বাগতম। আপনি কোন প্রোডাক্টটির বিস্তারিত জানতে চাচ্ছেন বললে সাহায্য করতে পারবো।',
+        'আসসালামু আলাইকুম ❤️ BABUTA-তে স্বাগতম। আপনি কোন প্রোডাক্টটির বিস্তারিত জানতে চাচ্ছেন বললে সাহায্য করতে পারবো ✨',
       sendProductImages: [],
       matchedProductId: null,
       customerAskedPrice: true,
       action: 'none',
       orderData: null,
       cancelOrderPhoneOrId: '',
+      engine: usedEngine,
     };
   }
 
+  parsed.engine = usedEngine;
   return parsed;
 }
 
@@ -1794,6 +1966,7 @@ app.post('/api/settings', (req, res) => {
     'autoSteadfast',
     'verifyToken',
     'geminiApiKey',
+    'groqApiKey',
     'fbPageToken',
     'igAccessToken',
     'waAccessToken',

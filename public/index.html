@@ -114,7 +114,7 @@
           <span class="w-2 h-2 rounded-full bg-emerald-500"></span>
           Gemini 2.5 Flash Active
         </div>
-        <div class="text-[11px] text-zinc-500 mt-0.5">Steadfast Courier Ready</div>
+        <div class="text-[11px] text-zinc-500 mt-0.5">Instant + 3-Layer AI Backup</div>
       </div>
 
       <button onclick="toggleTheme()" class="w-full flex items-center justify-between px-3 py-2 rounded-lg text-xs font-medium text-zinc-600 dark:text-zinc-400 hover:bg-zinc-100 dark:hover:bg-zinc-800/60 transition">
@@ -589,8 +589,12 @@
           <div class="bg-white dark:bg-[#111113] border border-zinc-200/80 dark:border-zinc-800/80 rounded-2xl p-5 space-y-4 shadow-[0_1px_3px_rgba(0,0,0,0.03)]">
             <h3 class="text-sm font-semibold text-zinc-900 dark:text-white">AI &amp; Channel Tokens</h3>
             <div>
-              <label class="block text-xs font-medium text-zinc-600 dark:text-zinc-400 mb-1">Google Gemini API Key</label>
+              <label class="block text-xs font-medium text-zinc-600 dark:text-zinc-400 mb-1">Google Gemini API Key (Primary: Flash → Flash-Lite)</label>
               <input id="setGeminiKey" type="password" autocomplete="off" class="w-full bg-zinc-50 dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-lg px-3 py-2 text-xs font-mono" />
+            </div>
+            <div>
+              <label class="block text-xs font-medium text-zinc-600 dark:text-zinc-400 mb-1">Groq Free Backup API Key (Optional — free at console.groq.com, no card)</label>
+              <input id="setGroqKey" type="password" autocomplete="off" placeholder="gsk_... (auto-used if Gemini hits daily limit)" class="w-full bg-zinc-50 dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-lg px-3 py-2 text-xs font-mono" />
             </div>
             <div>
               <label class="block text-xs font-medium text-zinc-600 dark:text-zinc-400 mb-1">Facebook Page Access Token</label>
@@ -748,7 +752,7 @@
     }
 
     function toggleSecretVisibility(show) {
-      ['setGeminiKey', 'setFbToken', 'setIgToken', 'setWaToken', 'setSfApiKey', 'setSfSecretKey', 'setVapiKey'].forEach((id) => {
+      ['setGeminiKey', 'setGroqKey', 'setFbToken', 'setIgToken', 'setWaToken', 'setSfApiKey', 'setSfSecretKey', 'setVapiKey'].forEach((id) => {
         const el = document.getElementById(id);
         if (el) el.type = show ? 'text' : 'password';
       });
@@ -799,6 +803,7 @@
       if (document.activeElement?.closest('#tab-settings') == null) {
         document.getElementById('setVerifyToken').value = s.verifyToken || 'babuta_secret_2026';
         document.getElementById('setGeminiKey').value = s.geminiApiKey || '';
+        document.getElementById('setGroqKey').value = s.groqApiKey || '';
         document.getElementById('setFbToken').value = s.fbPageToken || '';
         document.getElementById('setIgToken').value = s.igAccessToken || '';
         document.getElementById('setWaToken').value = s.waAccessToken || '';
@@ -1738,6 +1743,7 @@
         autoSteadfast: document.getElementById('toggleAutoSteadfast').checked,
         verifyToken: document.getElementById('setVerifyToken').value,
         geminiApiKey: document.getElementById('setGeminiKey').value,
+        groqApiKey: document.getElementById('setGroqKey').value,
         fbPageToken: document.getElementById('setFbToken').value,
         igAccessToken: document.getElementById('setIgToken').value,
         waAccessToken: document.getElementById('setWaToken').value,
