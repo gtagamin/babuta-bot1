@@ -601,26 +601,37 @@ async function callGroqFallback(systemInstruction, userPrompt) {
   const groqKey = getEffectiveKey('groqApiKey', 'GROQ_API_KEY');
   if (!groqKey) return null;
 
-  const res = await axios.post(
-    'https://api.groq.com/openai/v1/chat/completions',
-    {
-      model: 'llama-3.3-70b-versatile',
-      temperature: 0.45,
-      response_format: { type: 'json_object' },
-      messages: [
-        { role: 'system', content: systemInstruction },
-        { role: 'user', content: userPrompt },
-      ],
-    },
-    {
-      headers: {
-        Authorization: `Bearer ${groqKey}`,
-        'Content-Type': 'application/json',
-      },
-      timeout: 20000,
+  const groqModels = ['openai/gpt-oss-120b', 'qwen/qwen3.8-27b', 'openai/gpt-oss-20b'];
+  let lastErr = null;
+  for (const model of groqModels) {
+    try {
+      const res = await axios.post(
+        'https://api.groq.com/openai/v1/chat/completions',
+        {
+          model,
+          temperature: 0.45,
+          response_format: { type: 'json_object' },
+          messages: [
+            { role: 'system', content: systemInstruction },
+            { role: 'user', content: userPrompt },
+          ],
+        },
+        {
+          headers: {
+            Authorization: `Bearer ${groqKey}`,
+            'Content-Type': 'application/json',
+          },
+          timeout: 20000,
+        }
+      );
+      const out = res.data?.choices?.[0]?.message?.content || '';
+      if (out) return out;
+    } catch (err) {
+      lastErr = err;
     }
-  );
-  return res.data?.choices?.[0]?.message?.content || '';
+  }
+  if (lastErr) throw lastErr;
+  return '';
 }
 
 async function generateAiSalesReply({
