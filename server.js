@@ -44,7 +44,11 @@ function getDefaultData() {
       followUpMinutes: Number(process.env.FOLLOW_UP_MINUTES || 30),
       publicBaseUrl: process.env.RENDER_EXTERNAL_URL || process.env.PUBLIC_BASE_URL || '',
       customInstructions: '',
+      autoAnswerCalls: false,
+      vapiApiKey: process.env.VAPI_API_KEY || '',
+      vapiPhoneNumberId: process.env.VAPI_PHONE_NUMBER_ID || '',
     },
+    callLogs: [],
     trainingRules: [
       {
         id: 'train-delivery-time',
@@ -104,6 +108,7 @@ function loadData() {
       trainingRules: Array.isArray(parsed.trainingRules) ? parsed.trainingRules : defaults.trainingRules,
       products: Array.isArray(parsed.products) ? parsed.products : defaults.products,
       orders: Array.isArray(parsed.orders) ? parsed.orders : [],
+      callLogs: Array.isArray(parsed.callLogs) ? parsed.callLogs : [],
       chatLogs: Array.isArray(parsed.chatLogs) ? parsed.chatLogs : [],
       sessions: parsed.sessions && typeof parsed.sessions === 'object' ? parsed.sessions : {},
     };
@@ -1107,8 +1112,138 @@ async function handleWhatsAppEvent(value) {
 }
 
 // ============================================================================
-// META WEBHOOK ROUTES (/webhook)
+// AI VOICE CALL AGENT ENGINE (PERMISSION + LIVE TRANSCRIPT + ORDER CONFIRM)
 // ============================================================================
+
+async function generateVoiceCallReply(call, customerSpokenText) {
+  const apiKey = getEffectiveKey('geminiApiKey', 'GEMINI_API_KEY');
+  if (!apiKey) throw new Error('Gemini API Key is not configured');
+
+  const ai = new GoogleGenAI({ apiKey });
+  const dhakaFee = Number(db.settings.dhakaDeliveryCharge) || 70;
+  const outsideFee = Number(db.settings.outsideDhakaDeliveryCharge) || 130;
+
+  const catalogShort = db.products
+    .map(
+      (p) =>
+        `${p.name}: Asking ${p.askingPrice} BDT, Lowest floor ${p.lowestPrice} BDT, Sizes: ${p.sizes}, Colors: ${p.colors}, Specs: ${p.details}`
+    )
+    .join('\n');
+
+  const transcriptLines = (call.transcript || [])
+    .slice(-12)
+    .map((t) => `${t.speaker === 'customer' ? 'Customer' : 'BABUTA AI'}: ${t.text}`)
+    .join('\n');
+
+  const orderCtx = call.orderId
+    ? `This is an OUTBOUND ORDER CONFIRMATION CALL for Order ${call.orderId} (${call.orderSummary || ''}). Politely ask the customer to confirm their order, address, and COD amount.`
+    : `This is a LIVE INCOMING CUSTOMER VOICE CALL to BABUTA.`;
+
+  const voiceSystem = `You are BABUTA's polite, warm Bangladeshi female/male phone call agent speaking naturally in Bengali (বাংলা) on a live voice call.
+${orderCtx}
+
+RULES FOR VOICE CALLS:
+1. Keep every spoken reply SHORT (1 to 3 natural spoken sentences) so it sounds like a real human phone call!
+2. DO NOT use emojis, bullet points, markdown, or symbols — only natural spoken Bengali words.
+3. Highlight real fabric specs (৪৫০ টাকা গজের অরিজিনাল শেরপা ফেব্রিক + মোটা জ্যাকেট প্যাডিং) and 100% open-box COD when asked.
+4. Bargaining: Start at Asking Price, discount gradually if asked, NEVER go below Lowest Price.
+5. Delivery charges: Inside Dhaka ${dhakaFee} BDT, Outside Dhaka ${outsideFee} BDT.
+6. If customer confirms an order with Name, Phone, and Address, set "action": "create_order" and fill orderData. If confirming an existing order (${call.orderId || 'none'}), set "action": "confirm_existing_order" or "cancel_existing_order".
+
+CATALOG:
+${catalogShort}
+
+Respond ONLY with valid JSON:
+{
+  "spokenText": "Natural spoken Bengali sentence(s) for TTS",
+  "englishTranslation": "Short English translation for live monitor",
+  "action": "none | create_order | confirm_existing_order | cancel_existing_order",
+  "orderData": {
+    "customerName": "",
+    "phone": "",
+    "address": "",
+    "deliveryZone": "dhaka",
+    "productName": "",
+    "size": "",
+    "color": "",
+    "quantity": 1,
+    "finalProductPrice": 850,
+    "deliveryCharge": 70,
+    "totalCod": 920
+  }
+}`;
+
+  const prompt =
+    (transcriptLines ? `Call Transcript So Far:\n${transcriptLines}\n\n` : '') +
+    `Customer just said on the call: "${customerSpokenText}"`;
+
+  const response = await ai.models.generateContent({
+    model: GEMINI_MODEL,
+    contents: [prompt],
+    config: {
+      systemInstruction: voiceSystem,
+      responseMimeType: 'application/json',
+      temperature: 0.45,
+    },
+  });
+
+  const parsed = parseJsonSafely(response.text || '');
+  return (
+    parsed || {
+      spokenText: 'জি আসসালামু আলাইকুম, আমি বাবুটা থেকে বলছি। কীভাবে আপনাকে সাহায্য করতে পারি?',
+      englishTranslation: 'Assalamu Alaikum, speaking from BABUTA. How can I help you?',
+      action: 'none',
+      orderData: null,
+    }
+  );
+}
+
+async function handleMessengerCallWebhook(event) {
+  const senderId = event.sender?.id || 'fb-caller';
+  const callEvent = event.call || event.calls || event.call_permission_reply;
+  if (!callEvent) return;
+
+  if (event.call_permission_reply) {
+    addChatLog({
+      channel: 'messenger',
+      senderId,
+      direction: 'in',
+      message: `📞 Call Permission: ${event.call_permission_reply.response || 'updated'}`,
+    });
+    return;
+  }
+
+  const profile = await fetchFacebookProfile(senderId);
+  const callObj = {
+    id: `CALL-${crypto.randomInt(1000, 9999)}`,
+    channel: 'messenger',
+    direction: 'inbound',
+    callerId: senderId,
+    callerName: profile?.name || `Messenger Caller ${String(senderId).slice(-4)}`,
+    phone: '',
+    status: db.settings.autoAnswerCalls ? 'active' : 'ringing',
+    startedAt: new Date().toISOString(),
+    answeredAt: db.settings.autoAnswerCalls ? new Date().toISOString() : null,
+    endedAt: null,
+    orderId: null,
+    orderSummary: '',
+    transcript: [],
+  };
+
+  if (db.settings.autoAnswerCalls) {
+    callObj.transcript.push({
+      speaker: 'ai',
+      text: 'আসসালামু আলাইকুম, বাবুটা-তে কল করার জন্য ধন্যবাদ। আমি বাবুটা এআই অ্যাসিস্ট্যান্ট বলছি, কীভাবে সাহায্য করতে পারি?',
+      translation: 'Assalamu Alaikum, thanks for calling BABUTA. How can I help you?',
+      timestamp: new Date().toISOString(),
+    });
+  }
+
+  if (!Array.isArray(db.callLogs)) db.callLogs = [];
+  db.callLogs.unshift(callObj);
+  if (db.callLogs.length > 50) db.callLogs = db.callLogs.slice(0, 50);
+  saveData();
+}
 
 app.get('/webhook', (req, res) => {
   const mode = req.query['hub.mode'];
@@ -1138,7 +1273,11 @@ app.post('/webhook', (req, res) => {
         for (const entry of body.entry) {
           if (Array.isArray(entry.messaging)) {
             for (const event of entry.messaging) {
-              await handleMessengerEvent(event);
+              if (event.call || event.calls || event.call_permission_reply) {
+                await handleMessengerCallWebhook(event);
+              } else {
+                await handleMessengerEvent(event);
+              }
             }
           }
           if (Array.isArray(entry.changes)) {
@@ -1278,6 +1417,7 @@ app.get('/api/state', (req, res) => {
     trainingRules: db.trainingRules || [],
     products: db.products,
     orders: db.orders,
+    callLogs: db.callLogs || [],
     chatLogs: db.chatLogs,
     conversations,
     stats: {
@@ -1492,13 +1632,16 @@ app.post('/api/settings', (req, res) => {
     'followUpMinutes',
     'publicBaseUrl',
     'customInstructions',
+    'autoAnswerCalls',
+    'vapiApiKey',
+    'vapiPhoneNumberId',
   ];
 
   for (const key of allowedKeys) {
     if (incoming[key] !== undefined) {
       if (['dhakaDeliveryCharge', 'outsideDhakaDeliveryCharge', 'followUpMinutes'].includes(key)) {
         db.settings[key] = Number(incoming[key]) || 0;
-      } else if (['aiReplyEnabled', 'commentReplyEnabled', 'autoSteadfast'].includes(key)) {
+      } else if (['aiReplyEnabled', 'commentReplyEnabled', 'autoSteadfast', 'autoAnswerCalls'].includes(key)) {
         db.settings[key] = Boolean(incoming[key]);
       } else {
         db.settings[key] = String(incoming[key]).trim();
@@ -1651,6 +1794,244 @@ app.post('/api/test-ai', async (req, res) => {
   } catch (err) {
     res.status(500).json({ success: false, error: err.message });
   }
+});
+
+// ============================================================================
+// AI CALL AGENT REST API
+// ============================================================================
+
+app.post('/api/calls/start', (req, res) => {
+  const {
+    callerName = 'Incoming Customer',
+    phone = '',
+    direction = 'inbound',
+    requirePermission = !db.settings.autoAnswerCalls,
+    orderId = null,
+    orderSummary = '',
+  } = req.body || {};
+
+  const isRinging = Boolean(requirePermission) && direction === 'inbound';
+  const callObj = {
+    id: `CALL-${crypto.randomInt(1000, 9999)}`,
+    channel: direction === 'outbound' ? 'phone_outbound' : 'voice_call',
+    direction,
+    callerId: phone || `caller-${Date.now()}`,
+    callerName,
+    phone,
+    status: isRinging ? 'ringing' : 'active',
+    startedAt: new Date().toISOString(),
+    answeredAt: isRinging ? null : new Date().toISOString(),
+    endedAt: null,
+    orderId,
+    orderSummary,
+    transcript: [],
+  };
+
+  if (!isRinging) {
+    const greeting = orderId
+      ? `আসসালামু আলাইকুম ${callerName}! আমি বাবুটা থেকে বলছি। আপনার ${orderId} নম্বর অর্ডারটি কনফার্ম করার জন্য কল দিয়েছি। আপনার অর্ডারটি কি কনফার্ম করবো?`
+      : 'আসসালামু আলাইকুম! বাবুটা-তে কল করার জন্য ধন্যবাদ। আমি বাবুটা এআই বলছি, বলুন কীভাবে সাহায্য করতে পারি?';
+    callObj.transcript.push({
+      speaker: 'ai',
+      text: greeting,
+      translation: orderId
+        ? `Assalamu Alaikum! Calling from BABUTA to confirm order ${orderId}. Should we confirm it?`
+        : 'Assalamu Alaikum! Thanks for calling BABUTA. How can I help you?',
+      timestamp: new Date().toISOString(),
+    });
+  }
+
+  if (!Array.isArray(db.callLogs)) db.callLogs = [];
+  db.callLogs.unshift(callObj);
+  if (db.callLogs.length > 50) db.callLogs = db.callLogs.slice(0, 50);
+  saveData();
+
+  res.json({ success: true, call: callObj });
+});
+
+app.post('/api/calls/:id/answer', (req, res) => {
+  const call = (db.callLogs || []).find((c) => c.id === req.params.id);
+  if (!call) return res.status(404).json({ success: false, error: 'Call not found' });
+
+  call.status = 'active';
+  call.answeredAt = new Date().toISOString();
+  const greeting =
+    'আসসালামু আলাইকুম! বাবুটা-তে কল করার জন্য ধন্যবাদ। আমি বাবুটা এআই অ্যাসিস্ট্যান্ট বলছি, কোন প্রোডাক্টটির ব্যাপারে জানতে চাচ্ছেন বলুন?';
+  call.transcript.push({
+    speaker: 'ai',
+    text: greeting,
+    translation: 'Assalamu Alaikum! Thanks for calling BABUTA. Which product would you like to know about?',
+    timestamp: new Date().toISOString(),
+  });
+  saveData();
+  res.json({ success: true, call, greeting });
+});
+
+app.post('/api/calls/:id/decline', (req, res) => {
+  const call = (db.callLogs || []).find((c) => c.id === req.params.id);
+  if (!call) return res.status(404).json({ success: false, error: 'Call not found' });
+  call.status = 'declined';
+  call.endedAt = new Date().toISOString();
+  saveData();
+  res.json({ success: true, call });
+});
+
+app.post('/api/calls/:id/end', (req, res) => {
+  const call = (db.callLogs || []).find((c) => c.id === req.params.id);
+  if (!call) return res.status(404).json({ success: false, error: 'Call not found' });
+  call.status = 'completed';
+  call.endedAt = new Date().toISOString();
+  saveData();
+  res.json({ success: true, call });
+});
+
+app.post('/api/calls/:id/turn', async (req, res) => {
+  const call = (db.callLogs || []).find((c) => c.id === req.params.id);
+  if (!call) return res.status(404).json({ success: false, error: 'Call not found' });
+
+  const { text } = req.body || {};
+  if (!text) return res.status(400).json({ success: false, error: 'Spoken text is required' });
+
+  call.transcript.push({
+    speaker: 'customer',
+    text: String(text).trim(),
+    timestamp: new Date().toISOString(),
+  });
+  saveData();
+
+  try {
+    const aiReply = await generateVoiceCallReply(call, text);
+    call.transcript.push({
+      speaker: 'ai',
+      text: aiReply.spokenText,
+      translation: aiReply.englishTranslation || '',
+      timestamp: new Date().toISOString(),
+    });
+
+    let actionResult = null;
+    if (aiReply.action === 'create_order' && aiReply.orderData) {
+      actionResult = await handleAiAction(
+        { action: 'create_order', orderData: aiReply.orderData },
+        'voice_call',
+        call.callerId
+      );
+      if (actionResult?.orderId) call.orderId = actionResult.orderId;
+    } else if (aiReply.action === 'confirm_existing_order' && call.orderId) {
+      const ord = db.orders.find((o) => o.id === call.orderId);
+      if (ord && ord.status !== 'Sent to Steadfast') {
+        ord.status = 'Call Verified';
+        saveData();
+      }
+    } else if (aiReply.action === 'cancel_existing_order' && call.orderId) {
+      const ord = db.orders.find((o) => o.id === call.orderId);
+      if (ord) {
+        ord.status = 'Cancelled';
+        saveData();
+      }
+    }
+
+    saveData();
+    res.json({ success: true, call, aiReply, actionResult });
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+// Outbound AI Call Confirmation for an Order (Vapi.ai real phone call OR browser call studio)
+app.post('/api/orders/:id/ai-call', async (req, res) => {
+  const order = db.orders.find((o) => o.id === req.params.id);
+  if (!order) return res.status(404).json({ success: false, error: 'Order not found' });
+
+  const vapiKey = getEffectiveKey('vapiApiKey', 'VAPI_API_KEY');
+  const vapiPhoneId = getEffectiveKey('vapiPhoneNumberId', 'VAPI_PHONE_NUMBER_ID');
+
+  const summary = `${order.productName} (${order.size || ''} ${order.color || ''}) - Total COD ${order.totalCod} BDT - Address: ${order.address}`;
+
+  if (vapiKey && vapiPhoneId && order.phone) {
+    try {
+      const phoneE164 = '+88' + normalizeBdPhone(order.phone);
+      const vapiRes = await axios.post(
+        'https://api.vapi.ai/call',
+        {
+          phoneNumberId: vapiPhoneId,
+          customer: { number: phoneE164, name: order.customerName },
+          assistant: {
+            firstMessage: `আসসালামু আলাইকুম ${order.customerName}, আমি বাবুটা থেকে বলছি। আপনার ${order.productName} অর্ডারটি কনফার্ম করার জন্য কল করেছি। মোট বিল ${order.totalCod} টাকা। অর্ডারটি কি কনফার্ম করবো?`,
+            model: {
+              provider: 'google',
+              model: 'gemini-2.5-flash',
+              messages: [
+                {
+                  role: 'system',
+                  content: `You are BABUTA's polite Bengali order confirmation call agent. Confirm order ${order.id}: ${summary}. Keep replies very short in natural Bengali.`,
+                },
+              ],
+            },
+          },
+        },
+        { headers: { Authorization: `Bearer ${vapiKey}`, 'Content-Type': 'application/json' }, timeout: 15000 }
+      );
+
+      const callObj = {
+        id: `CALL-${crypto.randomInt(1000, 9999)}`,
+        channel: 'vapi_phone',
+        direction: 'outbound',
+        callerId: phoneE164,
+        callerName: order.customerName,
+        phone: phoneE164,
+        status: 'active',
+        startedAt: new Date().toISOString(),
+        answeredAt: new Date().toISOString(),
+        endedAt: null,
+        orderId: order.id,
+        orderSummary: summary,
+        vapiCallId: vapiRes.data?.id || null,
+        transcript: [
+          {
+            speaker: 'ai',
+            text: `Real outbound phone call placed to ${phoneE164} via Vapi.ai...`,
+            timestamp: new Date().toISOString(),
+          },
+        ],
+      };
+      db.callLogs.unshift(callObj);
+      saveData();
+      return res.json({ success: true, mode: 'vapi', call: callObj });
+    } catch (err) {
+      return res.status(400).json({
+        success: false,
+        error: err.response?.data?.message || err.message || 'Vapi outbound call failed',
+      });
+    }
+  }
+
+  // Fallback: Launch live browser AI Call Confirmation session
+  const callObj = {
+    id: `CALL-${crypto.randomInt(1000, 9999)}`,
+    channel: 'voice_outbound',
+    direction: 'outbound',
+    callerId: order.phone || order.id,
+    callerName: order.customerName,
+    phone: order.phone,
+    status: 'active',
+    startedAt: new Date().toISOString(),
+    answeredAt: new Date().toISOString(),
+    endedAt: null,
+    orderId: order.id,
+    orderSummary: summary,
+    transcript: [
+      {
+        speaker: 'ai',
+        text: `আসসালামু আলাইকুম ${order.customerName}! আমি বাবুটা থেকে বলছি। আপনার ${order.productName} অর্ডারটি কনফার্ম করার জন্য কল দিয়েছি। ডেলিভারি চার্জসহ মোট ${order.totalCod} টাকা। অর্ডারটি কি কনফার্ম করবো?`,
+        translation: `Assalamu Alaikum ${order.customerName}! Calling from BABUTA to confirm your ${order.productName} order. Total COD ${order.totalCod} BDT. Should we confirm?`,
+        timestamp: new Date().toISOString(),
+      },
+    ],
+  };
+  if (!Array.isArray(db.callLogs)) db.callLogs = [];
+  db.callLogs.unshift(callObj);
+  saveData();
+  res.json({ success: true, mode: 'studio', call: callObj });
 });
 
 // Fallback to SPA
