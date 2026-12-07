@@ -5,6 +5,7 @@ const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 const { GoogleGenAI } = require('@google/genai');
+const { MsEdgeTTS, OUTPUT_FORMAT } = require('msedge-tts');
 
 const app = express();
 const PORT = process.env.PORT || 3000;
@@ -418,6 +419,7 @@ ${catalogText || 'No products configured yet.'}
 Respond ONLY with a valid JSON object matching this exact schema:
 {
   "replyText": "string (cleanly structured message with line breaks & emojis, NO markdown stars **)",
+  "sendVoiceReply": false,
   "sendProductImages": ["product_id_if_customer_asked_for_photos"],
   "matchedProductId": "product_id_or_null",
   "customerAskedPrice": true,
@@ -720,39 +722,31 @@ async function sendMessengerAudio(psid, audioUrl) {
   );
 }
 
-async function generateBanglaVoiceFile(text) {
-  const apiKey = getEffectiveKey('geminiApiKey', 'GEMINI_API_KEY');
-  if (!apiKey || !text) return null;
-
-  // Strip emojis & bullet symbols so TTS reads pure natural Bengali
-  const cleanSpoken = String(text)
+async function synthesizeBanglaMp3Buffer(text) {
+  const cleanSpoken = String(text || '')
     .replace(/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}•✅❌👉📞🎤📷❤️✨🧸💰🚚📦💵😊]/gu, '')
     .replace(/\s+/g, ' ')
     .trim()
-    .slice(0, 500);
+    .slice(0, 600);
   if (!cleanSpoken) return null;
 
-  const ai = new GoogleGenAI({ apiKey });
-  const response = await ai.models.generateContent({
-    model: 'gemini-2.5-flash-preview-tts',
-    contents: [{ parts: [{ text: cleanSpoken }] }],
-    config: {
-      responseModalities: ['AUDIO'],
-      speechConfig: {
-        voiceConfig: {
-          prebuiltVoiceConfig: { voiceName: 'Kore' },
-        },
-      },
-    },
+  const tts = new MsEdgeTTS();
+  await tts.setMetadata('bn-BD-NabanitaNeural', OUTPUT_FORMAT.AUDIO_24KHZ_48KBITRATE_MONO_MP3);
+  const { audioStream } = tts.toStream(cleanSpoken);
+  return new Promise((resolve, reject) => {
+    const chunks = [];
+    audioStream.on('data', (c) => chunks.push(c));
+    audioStream.on('end', () => resolve(Buffer.concat(chunks)));
+    audioStream.on('error', reject);
   });
+}
 
-  const inline = response.candidates?.[0]?.content?.parts?.[0]?.inlineData;
-  if (!inline?.data) return null;
+async function generateBanglaVoiceFile(text) {
+  const mp3Buffer = await synthesizeBanglaMp3Buffer(text);
+  if (!mp3Buffer || mp3Buffer.length < 500) return null;
 
-  const pcm = Buffer.from(inline.data, 'base64');
-  const wav = pcmToWav(pcm, 24000, 1, 16);
-  const filename = `voice-${Date.now()}-${crypto.randomInt(1000, 9999)}.wav`;
-  fs.writeFileSync(path.join(UPLOADS_DIR, filename), wav);
+  const filename = `voice-${Date.now()}-${crypto.randomInt(1000, 9999)}.mp3`;
+  fs.writeFileSync(path.join(UPLOADS_DIR, filename), mp3Buffer);
 
   const relUrl = `/uploads/${filename}`;
   const publicUrl = resolvePublicImageUrl(relUrl);
@@ -988,9 +982,14 @@ async function handleMessengerEvent(event) {
     const meta = await handleAiAction(aiResult, 'messenger', senderId);
     await sendMessengerText(senderId, aiResult.replyText);
 
-    // If customer sent a voice message and Voice Reply is ON, also send a real Bangla Voice Note!
+    // Send a real Bangla Voice Note if Voice Reply is ON and customer sent voice OR asked for voice/audio!
+    const askedForVoice =
+      Boolean(aiResult.sendVoiceReply) ||
+      /(ভয়েস|ভয়েস|অডিও|মুখে বল|বলে দেন|পড়তে পারি না|পড়তে পারি না|লেখা পারি না|লিখতে পারি না|কথা বল|voice|audio|speak)/i.test(
+        text || ''
+      );
     let sentAudioRelUrl = null;
-    if (audioAttachment && db.settings.voiceReplyEnabled) {
+    if ((audioAttachment || askedForVoice) && db.settings.voiceReplyEnabled) {
       try {
         const voiceFile = await generateBanglaVoiceFile(aiResult.replyText);
         if (voiceFile?.publicUrl && /^https?:\/\//i.test(voiceFile.publicUrl)) {
@@ -2248,34 +2247,16 @@ function pcmToWav(pcmBuffer, sampleRate = 24000, channels = 1, bitDepth = 16) {
   return Buffer.concat([header, pcmBuffer]);
 }
 
-// Gemini 2.5 Flash Native Bangla TTS Endpoint
+// Unlimited Bangladeshi Neural Bangla TTS Endpoint (bn-BD-NabanitaNeural MP3)
 app.post('/api/tts', async (req, res) => {
   const { text } = req.body || {};
-  const apiKey = getEffectiveKey('geminiApiKey', 'GEMINI_API_KEY');
-  if (!text || !apiKey) return res.status(400).json({ error: 'Text or Gemini API key missing' });
+  if (!text) return res.status(400).json({ error: 'Text is required' });
 
   try {
-    const ai = new GoogleGenAI({ apiKey });
-    const response = await ai.models.generateContent({
-      model: 'gemini-2.5-flash-preview-tts',
-      contents: [{ parts: [{ text: String(text).slice(0, 600) }] }],
-      config: {
-        responseModalities: ['AUDIO'],
-        speechConfig: {
-          voiceConfig: {
-            prebuiltVoiceConfig: { voiceName: 'Kore' },
-          },
-        },
-      },
-    });
-
-    const inline = response.candidates?.[0]?.content?.parts?.[0]?.inlineData;
-    if (!inline?.data) return res.status(500).json({ error: 'No audio returned' });
-
-    const pcm = Buffer.from(inline.data, 'base64');
-    const wav = pcmToWav(pcm, 24000, 1, 16);
-    res.set('Content-Type', 'audio/wav');
-    res.send(wav);
+    const mp3 = await synthesizeBanglaMp3Buffer(text);
+    if (!mp3) return res.status(500).json({ error: 'No audio generated' });
+    res.set('Content-Type', 'audio/mpeg');
+    res.send(mp3);
   } catch (err) {
     res.status(500).json({ error: err.message });
   }
