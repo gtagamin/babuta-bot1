@@ -170,25 +170,26 @@
     <!-- Content Body -->
     <main class="p-4 sm:p-6 flex-1 max-w-7xl w-full mx-auto space-y-5">
 
-      <!-- Global Incoming Call Permission Banner -->
-      <div id="incomingCallBanner" class="hidden bg-zinc-900 dark:bg-white text-white dark:text-zinc-900 rounded-2xl p-4 shadow-lg flex flex-wrap items-center justify-between gap-4 border border-zinc-800 dark:border-zinc-200">
-        <div class="flex items-center gap-3">
-          <span class="relative flex h-3 w-3">
-            <span class="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span>
-            <span class="relative inline-flex rounded-full h-3 w-3 bg-emerald-500"></span>
-          </span>
-          <div>
-            <div class="text-sm font-semibold">Incoming Call — Permission Needed</div>
-            <div id="incomingCallerInfo" class="text-xs opacity-75">Customer is calling BABUTA. Allow AI Agent to answer?</div>
+      <!-- Unmistakable Center-Screen Incoming Call Modal Popup -->
+      <div id="incomingCallBanner" class="hidden fixed inset-0 z-50 bg-black/50 backdrop-blur-sm items-center justify-center p-4">
+        <div class="bg-white dark:bg-[#141417] border border-zinc-200 dark:border-zinc-800 rounded-3xl p-6 max-w-sm w-full shadow-2xl text-center space-y-5">
+          <div class="mx-auto w-16 h-16 rounded-full bg-emerald-500/15 flex items-center justify-center relative">
+            <span class="animate-ping absolute inline-flex h-12 w-12 rounded-full bg-emerald-400 opacity-50"></span>
+            <svg class="w-7 h-7 text-emerald-600 relative" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M3 5a2 2 0 012-2h3.28a1 1 0 01.948.684l1.498 4.493a1 1 0 01-.502 1.21l-2.257 1.13a11.042 11.042 0 005.516 5.516l1.13-2.257a1 1 0 011.21-.502l4.493 1.498a1 1 0 01.684.949V19a2 2 0 01-2 2h-1C9.716 21 3 14.284 3 6V5z"/></svg>
           </div>
-        </div>
-        <div class="flex items-center gap-2">
-          <button onclick="answerRingingCall()" class="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold transition">
-            Allow AI to Answer
-          </button>
-          <button onclick="declineRingingCall()" class="px-4 py-2 rounded-xl bg-zinc-800 hover:bg-zinc-700 dark:bg-zinc-200 dark:hover:bg-zinc-300 text-xs font-medium transition">
-            Decline
-          </button>
+          <div>
+            <div class="text-xs font-semibold uppercase tracking-wider text-emerald-600">Incoming Call</div>
+            <div id="incomingCallerTitle" class="text-lg font-bold text-zinc-900 dark:text-white mt-1">Customer Calling...</div>
+            <div id="incomingCallerInfo" class="text-xs text-zinc-500 mt-1">Allow BABUTA AI Agent to pick up and talk?</div>
+          </div>
+          <div class="grid grid-cols-2 gap-3 pt-1">
+            <button onclick="declineRingingCall()" class="py-3 rounded-xl border border-zinc-200 dark:border-zinc-700 hover:bg-zinc-50 dark:hover:bg-zinc-800 text-sm font-semibold text-zinc-700 dark:text-zinc-200 transition">
+              Decline
+            </button>
+            <button onclick="answerRingingCall()" class="py-3 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-sm font-semibold shadow-md transition">
+              Allow AI Answer
+            </button>
+          </div>
         </div>
       </div>
 
@@ -813,30 +814,102 @@
       renderTrainingRules();
     }
 
-    // ---- AI CALL AGENT LOGIC (HANDS-FREE CONTINUOUS BANGLA VOICE LOOP) ----
+    // ---- AI CALL AGENT LOGIC (RINGTONE + RELIABLE VOICE + HANDS-FREE) ----
     let handsFreeCallActive = false;
+    let ringtoneInterval = null;
 
-    function speakBangla(text, autoListenAfter = true) {
-      if (!callTtsEnabled || !('speechSynthesis' in window) || !text) {
-        if (autoListenAfter && handsFreeCallActive) startListeningOnce();
+    function playRingBeep() {
+      try {
+        const AudioCtx = window.AudioContext || window.webkitAudioContext;
+        if (!AudioCtx) return;
+        const ctx = new AudioCtx();
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(620, ctx.currentTime);
+        gain.gain.setValueAtTime(0.08, ctx.currentTime);
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.start();
+        setTimeout(() => {
+          osc.stop();
+          ctx.close();
+        }, 350);
+      } catch {}
+    }
+
+    function startRingtone() {
+      if (ringtoneInterval) return;
+      playRingBeep();
+      ringtoneInterval = setInterval(playRingBeep, 1800);
+    }
+
+    function stopRingtone() {
+      if (ringtoneInterval) {
+        clearInterval(ringtoneInterval);
+        ringtoneInterval = null;
+      }
+    }
+
+    let activeAudioEl = null;
+
+    async function speakBangla(text, autoListenAfter = true, fallbackEnText = '') {
+      const finishAndListen = () => {
+        if (autoListenAfter && handsFreeCallActive) {
+          setTimeout(() => startListeningOnce(), 350);
+        }
+      };
+
+      if (!callTtsEnabled || !text) {
+        finishAndListen();
         return;
       }
+
+      // Stop any previous audio
+      if (activeAudioEl) {
+        try { activeAudioEl.pause(); } catch {}
+        activeAudioEl = null;
+      }
+
+      // Primary: Real Human Bangla Voice via Gemini 2.5 Flash TTS (/api/tts)
+      try {
+        const res = await fetch('/api/tts', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ text }),
+        });
+        if (res.ok) {
+          const blob = await res.blob();
+          const url = URL.createObjectURL(blob);
+          const audio = new Audio(url);
+          activeAudioEl = audio;
+          audio.onended = () => {
+            URL.revokeObjectURL(url);
+            activeAudioEl = null;
+            finishAndListen();
+          };
+          audio.onerror = () => {
+            URL.revokeObjectURL(url);
+            activeAudioEl = null;
+            finishAndListen();
+          };
+          await audio.play();
+          return;
+        }
+      } catch {}
+
+      // Fallback: Browser SpeechSynthesis
       try {
         window.speechSynthesis.cancel();
-        const u = new SpeechSynthesisUtterance(text);
         const voices = window.speechSynthesis.getVoices() || [];
-        const bnVoice = voices.find((v) => /bn[-_]/i.test(v.lang)) || voices.find((v) => /bengali|bangla/i.test(v.name));
+        const bnVoice = voices.find((v) => /bn[-_]/i.test(v.lang)) || voices[0];
+        const u = new SpeechSynthesisUtterance(bnVoice && /bn/i.test(bnVoice.lang) ? text : (fallbackEnText || text));
         if (bnVoice) u.voice = bnVoice;
-        u.lang = bnVoice ? bnVoice.lang : 'bn-BD';
-        u.rate = 1.0;
-        u.onend = () => {
-          if (autoListenAfter && handsFreeCallActive) {
-            setTimeout(() => startListeningOnce(), 350);
-          }
-        };
+        u.onend = finishAndListen;
+        u.onerror = finishAndListen;
         window.speechSynthesis.speak(u);
       } catch {
-        if (autoListenAfter && handsFreeCallActive) startListeningOnce();
+        finishAndListen();
       }
     }
 
@@ -890,10 +963,14 @@
       if (ringing) {
         banner.classList.remove('hidden');
         banner.classList.add('flex');
-        document.getElementById('incomingCallerInfo').textContent = `${ringing.callerName} (${ringing.channel}) is calling. Allow BABUTA AI to pick up?`;
+        const titleEl = document.getElementById('incomingCallerTitle');
+        if (titleEl) titleEl.textContent = ringing.callerName || 'Customer Calling...';
+        document.getElementById('incomingCallerInfo').textContent = `Allow BABUTA AI Agent to answer this call and show live transcript?`;
+        startRingtone();
       } else {
         banner.classList.add('hidden');
         banner.classList.remove('flex');
+        stopRingtone();
       }
 
       if (!selectedCallId && calls.length > 0) selectedCallId = calls[0].id;
@@ -1023,12 +1100,14 @@
       const res = await fetch(`/api/calls/${ringing.id}/answer`, { method: 'POST' });
       const data = await res.json();
       if (data.success) {
+        stopRingtone();
         selectedCallId = ringing.id;
         handsFreeCallActive = true;
         switchTab('calls');
-        showToast('Permission granted! Hands-free Bangla AI Call is LIVE.');
+        showToast('Call Answered! AI is greeting the customer...');
         await loadState(true);
-        if (data.greeting) speakBangla(data.greeting, true);
+        const firstLine = data.call?.transcript?.[0];
+        if (data.greeting) speakBangla(data.greeting, true, firstLine?.translation || '');
       }
     }
 
@@ -1074,7 +1153,7 @@
         if (!res.ok || !data.success) throw new Error(data.error || 'Voice AI failed');
         input.value = '';
         await loadState(true);
-        if (data.aiReply?.spokenText) speakBangla(data.aiReply.spokenText);
+        if (data.aiReply?.spokenText) speakBangla(data.aiReply.spokenText, true, data.aiReply.englishTranslation || '');
         if (data.actionResult?.orderId) showToast(`Order ${data.actionResult.orderId} captured from call!`);
       } catch (err) {
         showToast(err.message, 'error');

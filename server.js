@@ -2038,6 +2038,59 @@ app.post('/api/orders/:id/ai-call', async (req, res) => {
   res.json({ success: true, mode: 'studio', call: callObj });
 });
 
+function pcmToWav(pcmBuffer, sampleRate = 24000, channels = 1, bitDepth = 16) {
+  const byteRate = (sampleRate * channels * bitDepth) / 8;
+  const blockAlign = (channels * bitDepth) / 8;
+  const header = Buffer.alloc(44);
+  header.write('RIFF', 0);
+  header.writeUInt32LE(36 + pcmBuffer.length, 4);
+  header.write('WAVE', 8);
+  header.write('fmt ', 12);
+  header.writeUInt32LE(16, 16);
+  header.writeUInt16LE(1, 20);
+  header.writeUInt16LE(channels, 22);
+  header.writeUInt32LE(sampleRate, 24);
+  header.writeUInt32LE(byteRate, 28);
+  header.writeUInt16LE(blockAlign, 32);
+  header.writeUInt16LE(bitDepth, 34);
+  header.write('data', 36);
+  header.writeUInt32LE(pcmBuffer.length, 40);
+  return Buffer.concat([header, pcmBuffer]);
+}
+
+// Gemini 2.5 Flash Native Bangla TTS Endpoint
+app.post('/api/tts', async (req, res) => {
+  const { text } = req.body || {};
+  const apiKey = getEffectiveKey('geminiApiKey', 'GEMINI_API_KEY');
+  if (!text || !apiKey) return res.status(400).json({ error: 'Text or Gemini API key missing' });
+
+  try {
+    const ai = new GoogleGenAI({ apiKey });
+    const response = await ai.models.generateContent({
+      model: 'gemini-2.5-flash-preview-tts',
+      contents: [{ parts: [{ text: String(text).slice(0, 600) }] }],
+      config: {
+        responseModalities: ['AUDIO'],
+        speechConfig: {
+          voiceConfig: {
+            prebuiltVoiceConfig: { voiceName: 'Kore' },
+          },
+        },
+      },
+    });
+
+    const inline = response.candidates?.[0]?.content?.parts?.[0]?.inlineData;
+    if (!inline?.data) return res.status(500).json({ error: 'No audio returned' });
+
+    const pcm = Buffer.from(inline.data, 'base64');
+    const wav = pcmToWav(pcm, 24000, 1, 16);
+    res.set('Content-Type', 'audio/wav');
+    res.send(wav);
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
 // Fallback to SPA
 app.get('*', (req, res) => {
   res.sendFile(path.join(__dirname, 'public', 'index.html'));
