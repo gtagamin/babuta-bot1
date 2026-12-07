@@ -9,11 +9,16 @@ const { GoogleGenAI } = require('@google/genai');
 const app = express();
 const PORT = process.env.PORT || 3000;
 const DATA_FILE = path.join(__dirname, 'data.json');
+const UPLOADS_DIR = path.join(__dirname, 'public', 'uploads');
 const GRAPH_API_VERSION = 'v21.0';
 const GEMINI_MODEL = 'gemini-2.5-flash';
 
-app.use(express.json({ limit: '15mb' }));
-app.use(express.urlencoded({ extended: true }));
+if (!fs.existsSync(UPLOADS_DIR)) {
+  fs.mkdirSync(UPLOADS_DIR, { recursive: true });
+}
+
+app.use(express.json({ limit: '25mb' }));
+app.use(express.urlencoded({ extended: true, limit: '25mb' }));
 app.use(express.static(path.join(__dirname, 'public')));
 
 // ============================================================================
@@ -37,7 +42,23 @@ function getDefaultData() {
       dhakaDeliveryCharge: Number(process.env.DHAKA_DELIVERY_CHARGE || 70),
       outsideDhakaDeliveryCharge: Number(process.env.OUTSIDE_DHAKA_DELIVERY_CHARGE || 130),
       followUpMinutes: Number(process.env.FOLLOW_UP_MINUTES || 30),
+      publicBaseUrl: process.env.RENDER_EXTERNAL_URL || process.env.PUBLIC_BASE_URL || '',
+      customInstructions: '',
     },
+    trainingRules: [
+      {
+        id: 'train-delivery-time',
+        trigger: 'ডেলিভারি কতদিনে পাবো? / Delivery koto din lagbe?',
+        reply: 'ঢাকার ভিতরে ২৪–৪৮ ঘণ্টার মধ্যে এবং ঢাকার বাইরে ২–৩ দিনের মধ্যে হোম ডেলিভারি পেয়ে যাবেন। ডেলিভারি ম্যানের সামনে প্রোডাক্ট খুলে চেক করে তারপর টাকা পরিশোধ করতে পারবেন।',
+        active: true,
+      },
+      {
+        id: 'train-advance',
+        trigger: 'অ্যাডভান্স টাকা লাগবে? / Advance dite hobe?',
+        reply: 'জি না, কোনো অ্যাডভান্স লাগবে না! ১০০% ওপেন-বক্স ক্যাশ অন ডেলিভারি — আগে প্রোডাক্ট হাতে পেয়ে চেক করবেন, পছন্দ হলে তারপর টাকা দেবেন।',
+        active: true,
+      },
+    ],
     products: [
       {
         id: 'prod-sherpa-wrap',
@@ -47,6 +68,7 @@ function getDefaultData() {
         sizes: '0-12 Months',
         colors: 'Red, Yellow, Sky Blue, Sea Green, Pink, Brown',
         imageUrl: '',
+        images: [],
         details:
           '৪৫০ টাকা গজের অরিজিনাল সফট শেরপা ফেব্রিক + মোটা জ্যাকেট প্যাডিং, কিউট বিয়ার হুড ও বাটারফ্লাই বেল্ট।',
       },
@@ -58,6 +80,7 @@ function getDefaultData() {
         sizes: '3-5 Years, 5-8 Years, 9-12 Years',
         colors: 'Pink, Sky Blue, White',
         imageUrl: '',
+        images: [],
         details: 'সুপার সফট শেরপা ফেব্রিক বাথরোব + হেয়ার ক্যাপ সেট (জুতা নেই)।',
       },
     ],
@@ -78,6 +101,7 @@ function loadData() {
     const parsed = JSON.parse(raw);
     return {
       settings: { ...defaults.settings, ...(parsed.settings || {}) },
+      trainingRules: Array.isArray(parsed.trainingRules) ? parsed.trainingRules : defaults.trainingRules,
       products: Array.isArray(parsed.products) ? parsed.products : defaults.products,
       orders: Array.isArray(parsed.orders) ? parsed.orders : [],
       chatLogs: Array.isArray(parsed.chatLogs) ? parsed.chatLogs : [],
@@ -137,7 +161,7 @@ function addChatLog(entry) {
   return log;
 }
 
-function getOrCreateSession(channel, senderId, customerName = '') {
+function getOrCreateSession(channel, senderId, customerName = '', profilePic = '') {
   const key = `${channel}:${senderId}`;
   if (!db.sessions[key]) {
     db.sessions[key] = {
@@ -145,6 +169,9 @@ function getOrCreateSession(channel, senderId, customerName = '') {
       channel,
       senderId,
       customerName: customerName || '',
+      profilePic: profilePic || '',
+      pinned: false,
+      tag: 'new',
       aiPaused: false,
       history: [],
       lastInteractionAt: Date.now(),
@@ -152,10 +179,32 @@ function getOrCreateSession(channel, senderId, customerName = '') {
       hasConfirmedOrder: false,
       followUpSent: false,
     };
-  } else if (customerName && !db.sessions[key].customerName) {
-    db.sessions[key].customerName = customerName;
+  } else {
+    if (customerName && !db.sessions[key].customerName) {
+      db.sessions[key].customerName = customerName;
+    }
+    if (profilePic && !db.sessions[key].profilePic) {
+      db.sessions[key].profilePic = profilePic;
+    }
+    if (!db.sessions[key].tag) db.sessions[key].tag = 'new';
   }
   return db.sessions[key];
+}
+
+async function fetchFacebookProfile(psid) {
+  const token = getEffectiveKey('fbPageToken', 'FB_PAGE_TOKEN');
+  if (!token || !psid) return null;
+  try {
+    const res = await axios.get(`https://graph.facebook.com/${GRAPH_API_VERSION}/${psid}`, {
+      params: { fields: 'first_name,last_name,profile_pic', access_token: token },
+      timeout: 8000,
+    });
+    const d = res.data || {};
+    const fullName = [d.first_name, d.last_name].filter(Boolean).join(' ').trim();
+    return { name: fullName || '', profilePic: d.profile_pic || '' };
+  } catch {
+    return null;
+  }
 }
 
 function appendSessionHistory(session, role, text, extra = {}) {
@@ -262,19 +311,33 @@ function buildSystemInstruction() {
   const outsideFee = Number(db.settings.outsideDhakaDeliveryCharge) || 130;
 
   const catalogText = db.products
-    .map(
-      (p, idx) =>
+    .map((p, idx) => {
+      const imgCount = (Array.isArray(p.images) ? p.images.length : 0) + (p.imageUrl ? 1 : 0);
+      return (
         `${idx + 1}. [ID: ${p.id}] ${p.name}\n` +
         `   - Asking Price: ${p.askingPrice} BDT\n` +
         `   - Lowest Bargaining Floor Price (STRICT MINIMUM, NEVER GO BELOW): ${p.lowestPrice} BDT\n` +
         `   - Sizes: ${p.sizes || 'Standard'}\n` +
         `   - Colors: ${p.colors || 'Assorted'}\n` +
-        `   - Has Photo Configured: ${p.imageUrl ? 'YES' : 'NO'}\n` +
+        `   - Photos Available: ${imgCount > 0 ? `YES (${imgCount} photo(s))` : 'NO'}\n` +
         `   - Real Material & Specs: ${p.details || 'N/A'}`
-    )
+      );
+    })
     .join('\n\n');
 
-  return `You are the official AI Sales & Customer Support Assistant for "BABUTA", a trusted Bangladeshi baby products brand.
+  const activeRules = (db.trainingRules || []).filter((r) => r.active !== false);
+  const trainingText = activeRules.length
+    ? `\n\n=== OWNER AI TRAINING RULES (FOLLOW STRICTLY WHEN MATCHING CUSTOMER QUESTION) ===\n` +
+      activeRules
+        .map((r, i) => `${i + 1}. If customer asks/says: "${r.trigger}"\n   -> Reply following this guidance: "${r.reply}"`)
+        .join('\n')
+    : '';
+
+  const customNotes = (db.settings.customInstructions || '').trim()
+    ? `\n\n=== EXTRA OWNER INSTRUCTIONS ===\n${db.settings.customInstructions.trim()}`
+    : '';
+
+  return `You are the official AI Sales & Customer Support Assistant for "BABUTA", a trusted Bangladeshi baby products brand.${trainingText}${customNotes}
 
 === BRAND TONE & LANGUAGE RULES ===
 1. Match the customer's language naturally:
@@ -524,6 +587,10 @@ async function handleAiAction(aiResult, channel, senderId) {
 
     db.orders.unshift(newOrder);
     session.hasConfirmedOrder = true;
+    session.tag = 'sold';
+    if (newOrder.customerName && newOrder.customerName !== 'Customer') {
+      session.customerName = newOrder.customerName;
+    }
     session.followUpSent = true;
     saveData();
 
@@ -713,13 +780,31 @@ async function downloadWhatsAppMedia(mediaId) {
   return downloadImageAsInlinePart(mediaUrl, `Bearer ${token}`);
 }
 
+function resolvePublicImageUrl(rawUrl) {
+  if (!rawUrl) return '';
+  const trimmed = String(rawUrl).trim();
+  if (/^https?:\/\//i.test(trimmed)) return trimmed;
+  if (trimmed.startsWith('/uploads/')) {
+    const base = (db.settings.publicBaseUrl || process.env.RENDER_EXTERNAL_URL || '').replace(/\/+$/, '');
+    if (base) return `${base}${trimmed}`;
+    return trimmed;
+  }
+  return '';
+}
+
 function getProductImagesToSend(productIds) {
   if (!Array.isArray(productIds) || productIds.length === 0) return [];
   const urls = [];
   for (const pid of productIds) {
     const prod = db.products.find((p) => p.id === pid);
-    if (prod && prod.imageUrl && /^https?:\/\//i.test(prod.imageUrl.trim())) {
-      urls.push(prod.imageUrl.trim());
+    if (!prod) continue;
+    const candidates = [
+      ...(Array.isArray(prod.images) ? prod.images : []),
+      ...(prod.imageUrl ? [prod.imageUrl] : []),
+    ];
+    for (const c of candidates) {
+      const resolved = resolvePublicImageUrl(c);
+      if (resolved) urls.push(resolved);
     }
   }
   return [...new Set(urls)];
@@ -748,6 +833,14 @@ async function handleMessengerEvent(event) {
   });
 
   const session = getOrCreateSession('messenger', senderId);
+  if (!session.customerName || !session.profilePic) {
+    const profile = await fetchFacebookProfile(senderId);
+    if (profile) {
+      if (profile.name) session.customerName = profile.name;
+      if (profile.profilePic) session.profilePic = profile.profilePic;
+    }
+  }
+  if (session.tag === 'new') session.tag = 'processing';
   session.followUpSent = false;
   appendSessionHistory(session, 'user', text || '[Customer sent an image]', {
     imageUrl: imageAttachment?.payload?.url || null,
@@ -1106,6 +1199,9 @@ app.get('/api/state', (req, res) => {
         channel: s.channel || 'messenger',
         senderId: s.senderId,
         customerName: s.customerName || (s.senderId === 'dashboard-tester' ? 'Test Customer' : `Customer ${String(s.senderId).slice(-5)}`),
+        profilePic: s.profilePic || '',
+        pinned: Boolean(s.pinned),
+        tag: s.tag || (s.hasConfirmedOrder ? 'sold' : 'processing'),
         aiPaused: Boolean(s.aiPaused),
         hasConfirmedOrder: Boolean(s.hasConfirmedOrder),
         lastInteractionAt: s.lastInteractionAt || 0,
@@ -1114,10 +1210,14 @@ app.get('/api/state', (req, res) => {
         history: s.history || [],
       };
     })
-    .sort((a, b) => (b.lastInteractionAt || 0) - (a.lastInteractionAt || 0));
+    .sort((a, b) => {
+      if (a.pinned !== b.pinned) return a.pinned ? -1 : 1;
+      return (b.lastInteractionAt || 0) - (a.lastInteractionAt || 0);
+    });
 
   res.json({
     settings: db.settings,
+    trainingRules: db.trainingRules || [],
     products: db.products,
     orders: db.orders,
     chatLogs: db.chatLogs,
@@ -1130,6 +1230,74 @@ app.get('/api/state', (req, res) => {
       activeProducts: db.products.length,
     },
   });
+});
+
+// Update conversation pin, CRM status tag, or name
+app.post('/api/inbox/meta', (req, res) => {
+  const { key, pinned, tag, customerName } = req.body || {};
+  const session = db.sessions[key];
+  if (!session) return res.status(404).json({ success: false, error: 'Conversation not found.' });
+  if (pinned !== undefined) session.pinned = Boolean(pinned);
+  if (tag !== undefined) session.tag = String(tag);
+  if (customerName !== undefined) session.customerName = String(customerName).trim();
+  saveData();
+  res.json({ success: true, pinned: session.pinned, tag: session.tag, customerName: session.customerName });
+});
+
+// Upload product image directly from device (saved in public/uploads/)
+app.post('/api/upload-image', (req, res) => {
+  const { dataUrl, filename = 'product.jpg' } = req.body || {};
+  if (!dataUrl || typeof dataUrl !== 'string' || !dataUrl.startsWith('data:image/')) {
+    return res.status(400).json({ success: false, error: 'Valid image file is required.' });
+  }
+  const match = dataUrl.match(/^data:image\/([a-zA-Z0-9+.-]+);base64,(.+)$/);
+  if (!match) return res.status(400).json({ success: false, error: 'Invalid image encoding.' });
+
+  const ext = match[1].toLowerCase().replace('jpeg', 'jpg').replace(/[^a-z0-9]/g, '') || 'jpg';
+  const safeName = `prod-${Date.now()}-${crypto.randomInt(1000, 9999)}.${ext}`;
+  const outPath = path.join(UPLOADS_DIR, safeName);
+  fs.writeFileSync(outPath, Buffer.from(match[2], 'base64'));
+
+  res.json({ success: true, url: `/uploads/${safeName}`, filename });
+});
+
+// AI Training Rules CRUD
+app.post('/api/training', (req, res) => {
+  const { trigger, reply, active = true } = req.body || {};
+  if (!trigger || !reply) {
+    return res.status(400).json({ success: false, error: 'Both customer question and AI reply are required.' });
+  }
+  const rule = {
+    id: `train-${Date.now()}-${crypto.randomInt(100, 999)}`,
+    trigger: String(trigger).trim(),
+    reply: String(reply).trim(),
+    active: Boolean(active),
+  };
+  if (!Array.isArray(db.trainingRules)) db.trainingRules = [];
+  db.trainingRules.unshift(rule);
+  saveData();
+  res.json({ success: true, rule });
+});
+
+app.put('/api/training/:id', (req, res) => {
+  if (!Array.isArray(db.trainingRules)) db.trainingRules = [];
+  const idx = db.trainingRules.findIndex((r) => r.id === req.params.id);
+  if (idx === -1) return res.status(404).json({ success: false, error: 'Rule not found.' });
+  const { trigger, reply, active } = req.body || {};
+  db.trainingRules[idx] = {
+    ...db.trainingRules[idx],
+    trigger: trigger !== undefined ? String(trigger).trim() : db.trainingRules[idx].trigger,
+    reply: reply !== undefined ? String(reply).trim() : db.trainingRules[idx].reply,
+    active: active !== undefined ? Boolean(active) : db.trainingRules[idx].active,
+  };
+  saveData();
+  res.json({ success: true, rule: db.trainingRules[idx] });
+});
+
+app.delete('/api/training/:id', (req, res) => {
+  db.trainingRules = (db.trainingRules || []).filter((r) => r.id !== req.params.id);
+  saveData();
+  res.json({ success: true });
 });
 
 // Human manual reply from Live Inbox
@@ -1264,6 +1432,8 @@ app.post('/api/settings', (req, res) => {
     'dhakaDeliveryCharge',
     'outsideDhakaDeliveryCharge',
     'followUpMinutes',
+    'publicBaseUrl',
+    'customInstructions',
   ];
 
   for (const key of allowedKeys) {
@@ -1284,12 +1454,13 @@ app.post('/api/settings', (req, res) => {
 
 // Products CRUD
 app.post('/api/products', (req, res) => {
-  const { name, askingPrice, lowestPrice, sizes, colors, imageUrl, details } = req.body || {};
+  const { name, askingPrice, lowestPrice, sizes, colors, imageUrl, images, details } = req.body || {};
   if (!name || !askingPrice) {
     return res.status(400).json({ error: 'Product name and asking price are required.' });
   }
   const ask = Number(askingPrice);
   const low = Math.min(ask, Number(lowestPrice) || ask);
+  const imgArr = Array.isArray(images) ? images.filter(Boolean) : [];
 
   const product = {
     id: `prod-${Date.now()}-${crypto.randomInt(100, 999)}`,
@@ -1298,7 +1469,8 @@ app.post('/api/products', (req, res) => {
     lowestPrice: low,
     sizes: String(sizes || '').trim(),
     colors: String(colors || '').trim(),
-    imageUrl: String(imageUrl || '').trim(),
+    imageUrl: String(imageUrl || imgArr[0] || '').trim(),
+    images: imgArr,
     details: String(details || '').trim(),
   };
 
@@ -1311,10 +1483,11 @@ app.put('/api/products/:id', (req, res) => {
   const idx = db.products.findIndex((p) => p.id === req.params.id);
   if (idx === -1) return res.status(404).json({ error: 'Product not found.' });
 
-  const { name, askingPrice, lowestPrice, sizes, colors, imageUrl, details } = req.body || {};
+  const { name, askingPrice, lowestPrice, sizes, colors, imageUrl, images, details } = req.body || {};
   const ask = askingPrice !== undefined ? Number(askingPrice) : db.products[idx].askingPrice;
   const low =
     lowestPrice !== undefined ? Math.min(ask, Number(lowestPrice)) : db.products[idx].lowestPrice;
+  const imgArr = Array.isArray(images) ? images.filter(Boolean) : db.products[idx].images || [];
 
   db.products[idx] = {
     ...db.products[idx],
@@ -1323,7 +1496,8 @@ app.put('/api/products/:id', (req, res) => {
     lowestPrice: low,
     sizes: sizes !== undefined ? String(sizes).trim() : db.products[idx].sizes,
     colors: colors !== undefined ? String(colors).trim() : db.products[idx].colors,
-    imageUrl: imageUrl !== undefined ? String(imageUrl).trim() : db.products[idx].imageUrl,
+    imageUrl: imageUrl !== undefined ? String(imageUrl).trim() : (imgArr[0] || db.products[idx].imageUrl),
+    images: imgArr,
     details: details !== undefined ? String(details).trim() : db.products[idx].details,
   };
 

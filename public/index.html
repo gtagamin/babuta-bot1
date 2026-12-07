@@ -40,7 +40,7 @@
 <body class="bg-[#F8F9FA] dark:bg-[#0B0B0D] text-zinc-900 dark:text-zinc-100 min-h-screen flex">
 
   <!-- Toast -->
-  <div id="toast" class="fixed bottom-5 right-5 z-50 hidden max-w-sm px-4 py-3 rounded-xl shadow-lg border text-sm font-medium transition-all"></div>
+  <div id="toast" class="fixed bottom-5 right-5 z-50 hidden max-w-sm px-4 py-3 rounded-xl shadow-lg border text-xs font-medium transition-all"></div>
 
   <!-- Left Sidebar (Presswayy AI Style) -->
   <aside class="w-60 shrink-0 bg-white dark:bg-[#111113] border-r border-zinc-200/80 dark:border-zinc-800/80 hidden md:flex flex-col justify-between sticky top-0 h-screen">
@@ -77,9 +77,17 @@
         <button onclick="switchTab('products')" id="nav-products" class="nav-item w-full flex items-center justify-between px-3 py-2.5 rounded-lg text-sm font-medium transition">
           <span class="flex items-center gap-2.5">
             <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M20 7l-8-4-8 4m16 0l-8 4m8-4v10l-8 4m0-10L4 7m8 4v10M4 7v10l8 4"/></svg>
-            Products
+            Products &amp; Photos
           </span>
           <span id="badgeProducts" class="text-[11px] px-1.5 py-0.5 rounded-md bg-zinc-100 dark:bg-zinc-800 text-zinc-600 dark:text-zinc-300 font-medium">0</span>
+        </button>
+
+        <button onclick="switchTab('training')" id="nav-training" class="nav-item w-full flex items-center justify-between px-3 py-2.5 rounded-lg text-sm font-medium transition">
+          <span class="flex items-center gap-2.5">
+            <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M9.663 17h4.673M12 3v1m6.364 1.636l-.707.707M21 12h-1M4 12H3m3.343-5.657l-.707-.707m2.828 9.9a5 5 0 117.072 0l-.548.547A3.374 3.374 0 0014 18.469V19a2 2 0 11-4 0v-.531c0-.895-.356-1.754-.988-2.386l-.548-.547z"/></svg>
+            AI Training
+          </span>
+          <span id="badgeRules" class="text-[11px] px-1.5 py-0.5 rounded-md bg-zinc-100 dark:bg-zinc-800 text-zinc-600 dark:text-zinc-300 font-medium">0</span>
         </button>
 
         <button onclick="switchTab('settings')" id="nav-settings" class="nav-item w-full flex items-center justify-between px-3 py-2.5 rounded-lg text-sm font-medium transition">
@@ -114,33 +122,33 @@
     <!-- Clean Top Header -->
     <header class="h-16 sticky top-0 z-20 bg-white/90 dark:bg-[#111113]/90 backdrop-blur border-b border-zinc-200/80 dark:border-zinc-800/80 px-4 sm:px-6 flex items-center justify-between gap-4">
       <div class="flex items-center gap-3">
-        <!-- Mobile Nav Select -->
         <select onchange="switchTab(this.value)" id="mobileNav" class="md:hidden bg-zinc-100 dark:bg-zinc-800 text-sm font-medium rounded-lg px-2.5 py-1.5 border border-zinc-200 dark:border-zinc-700">
           <option value="inbox">Live Inbox</option>
           <option value="orders">Orders</option>
-          <option value="products">Products</option>
+          <option value="products">Products &amp; Photos</option>
+          <option value="training">AI Training</option>
           <option value="settings">API &amp; Delivery</option>
         </select>
         <h1 id="pageTitle" class="hidden md:block text-base font-semibold tracking-tight text-zinc-900 dark:text-white">Live Customer Inbox</h1>
       </div>
 
-      <!-- Subtle Master Toggles -->
+      <!-- Master Controls -->
       <div class="flex items-center gap-2 sm:gap-3">
-        <label class="hidden sm:flex items-center gap-2 px-3 py-1.5 rounded-lg border border-zinc-200 dark:border-zinc-800 bg-zinc-50/70 dark:bg-zinc-900 cursor-pointer select-none">
-          <span class="text-xs font-medium text-zinc-700 dark:text-zinc-300">AI Reply</span>
-          <input id="toggleAiReply" type="checkbox" class="sr-only peer" />
+        <label class="flex items-center gap-2 px-3 py-1.5 rounded-lg border border-zinc-200 dark:border-zinc-800 bg-zinc-50/70 dark:bg-zinc-900 cursor-pointer select-none">
+          <span class="text-xs font-medium text-zinc-700 dark:text-zinc-300">Master AI</span>
+          <input id="toggleAiReply" onchange="saveAllSettings(true)" type="checkbox" class="sr-only peer" />
           <div class="w-8 h-4.5 bg-zinc-300 dark:bg-zinc-700 rounded-full peer peer-checked:bg-zinc-900 dark:peer-checked:bg-white relative transition-colors after:content-[''] after:absolute after:top-0.5 after:left-0.5 after:bg-white dark:after:bg-zinc-900 after:rounded-full after:h-3.5 after:w-3.5 after:transition-all peer-checked:after:translate-x-3.5"></div>
         </label>
 
         <label class="hidden lg:flex items-center gap-2 px-3 py-1.5 rounded-lg border border-zinc-200 dark:border-zinc-800 bg-zinc-50/70 dark:bg-zinc-900 cursor-pointer select-none">
-          <span class="text-xs font-medium text-zinc-700 dark:text-zinc-300">Comments</span>
-          <input id="toggleCommentReply" type="checkbox" class="sr-only peer" />
+          <span class="text-xs font-medium text-zinc-700 dark:text-zinc-300">FB Comments</span>
+          <input id="toggleCommentReply" onchange="saveAllSettings(true)" type="checkbox" class="sr-only peer" />
           <div class="w-8 h-4.5 bg-zinc-300 dark:bg-zinc-700 rounded-full peer peer-checked:bg-zinc-900 dark:peer-checked:bg-white relative transition-colors after:content-[''] after:absolute after:top-0.5 after:left-0.5 after:bg-white dark:after:bg-zinc-900 after:rounded-full after:h-3.5 after:w-3.5 after:transition-all peer-checked:after:translate-x-3.5"></div>
         </label>
 
         <label class="hidden lg:flex items-center gap-2 px-3 py-1.5 rounded-lg border border-zinc-200 dark:border-zinc-800 bg-zinc-50/70 dark:bg-zinc-900 cursor-pointer select-none">
           <span class="text-xs font-medium text-zinc-700 dark:text-zinc-300">Auto Steadfast</span>
-          <input id="toggleAutoSteadfast" type="checkbox" class="sr-only peer" />
+          <input id="toggleAutoSteadfast" onchange="saveAllSettings(true)" type="checkbox" class="sr-only peer" />
           <div class="w-8 h-4.5 bg-zinc-300 dark:bg-zinc-700 rounded-full peer peer-checked:bg-zinc-900 dark:peer-checked:bg-white relative transition-colors after:content-[''] after:absolute after:top-0.5 after:left-0.5 after:bg-white dark:after:bg-zinc-900 after:rounded-full after:h-3.5 after:w-3.5 after:transition-all peer-checked:after:translate-x-3.5"></div>
         </label>
 
@@ -174,10 +182,10 @@
       </section>
 
       <!-- ================================================================ -->
-      <!-- TAB 1: LIVE OMNICHANNEL INBOX (Presswayy AI 2-Column Chat UI)    -->
+      <!-- TAB 1: LIVE OMNICHANNEL INBOX + PIN + CRM TAGS + AI CONTROL      -->
       <!-- ================================================================ -->
       <section id="tab-inbox" class="tab-panel">
-        <div class="bg-white dark:bg-[#111113] border border-zinc-200/80 dark:border-zinc-800/80 rounded-2xl shadow-[0_1px_3px_rgba(0,0,0,0.04)] overflow-hidden grid grid-cols-1 lg:grid-cols-12 h-[640px]">
+        <div class="bg-white dark:bg-[#111113] border border-zinc-200/80 dark:border-zinc-800/80 rounded-2xl shadow-[0_1px_3px_rgba(0,0,0,0.04)] overflow-hidden grid grid-cols-1 lg:grid-cols-12 h-[650px]">
 
           <!-- Left Column: Conversations List -->
           <div class="lg:col-span-4 border-r border-zinc-200/80 dark:border-zinc-800/80 flex flex-col min-h-0">
@@ -186,45 +194,69 @@
                 <h2 class="text-sm font-semibold text-zinc-900 dark:text-white">Conversations</h2>
                 <div class="flex items-center gap-1.5">
                   <button onclick="syncFacebookInbox(this)" class="px-2.5 py-1 rounded-md border border-zinc-200 dark:border-zinc-700 bg-zinc-50 hover:bg-zinc-100 dark:bg-zinc-900 dark:hover:bg-zinc-800 text-[11px] font-medium text-zinc-700 dark:text-zinc-200 transition">
-                    Sync FB Page
+                    Sync FB
                   </button>
                   <button onclick="startNewTestChat()" class="px-2.5 py-1 rounded-md bg-zinc-900 hover:bg-zinc-800 dark:bg-white dark:text-zinc-900 text-[11px] font-medium text-white transition">
                     + Test AI
                   </button>
                 </div>
               </div>
+
               <input id="inboxSearch" oninput="renderInboxList()" type="text" placeholder="Search customer or message..." class="w-full bg-zinc-50 dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-lg px-3 py-1.5 text-xs text-zinc-900 dark:text-zinc-100 placeholder-zinc-400 focus:outline-none focus:border-zinc-400" />
+
+              <!-- CRM Filter Pills -->
+              <div class="flex items-center gap-1 overflow-x-auto pb-0.5">
+                <button onclick="setInboxFilter('all')" id="flt-all" class="flt-btn px-2.5 py-1 rounded-md text-[11px] font-medium transition">All</button>
+                <button onclick="setInboxFilter('pinned')" id="flt-pinned" class="flt-btn px-2.5 py-1 rounded-md text-[11px] font-medium transition">Pinned</button>
+                <button onclick="setInboxFilter('processing')" id="flt-processing" class="flt-btn px-2.5 py-1 rounded-md text-[11px] font-medium transition">Processing</button>
+                <button onclick="setInboxFilter('sold')" id="flt-sold" class="flt-btn px-2.5 py-1 rounded-md text-[11px] font-medium transition">Sold</button>
+              </div>
             </div>
 
             <div id="conversationList" class="flex-1 overflow-y-auto divide-y divide-zinc-100 dark:divide-zinc-800/60">
-              <div class="p-8 text-center text-xs text-zinc-400">No conversations yet. Click "Sync FB Page" or "+ Test AI".</div>
+              <div class="p-8 text-center text-xs text-zinc-400">No conversations yet.</div>
             </div>
           </div>
 
           <!-- Right Column: Active Chat Thread -->
           <div class="lg:col-span-8 flex flex-col min-h-0 bg-[#FAFAFA] dark:bg-[#0D0D0F]">
-            <!-- Active Chat Header -->
-            <div id="chatHeader" class="h-14 px-5 bg-white dark:bg-[#111113] border-b border-zinc-200/80 dark:border-zinc-800/80 flex items-center justify-between shrink-0">
-              <div class="flex items-center gap-3">
-                <div id="activeAvatar" class="w-8 h-8 rounded-full bg-zinc-200 dark:bg-zinc-800 text-zinc-700 dark:text-zinc-200 flex items-center justify-center text-xs font-semibold">?</div>
-                <div>
-                  <div id="activeCustomerName" class="text-sm font-semibold text-zinc-900 dark:text-white">Select a conversation</div>
-                  <div id="activeCustomerMeta" class="text-[11px] text-zinc-500">View live customer &amp; AI chats or jump in manually</div>
+            <!-- Active Chat Header with Profile, Pin, Tag & Per-Customer AI Control -->
+            <div class="px-4 py-3 bg-white dark:bg-[#111113] border-b border-zinc-200/80 dark:border-zinc-800/80 flex flex-wrap items-center justify-between gap-2 shrink-0">
+              <div class="flex items-center gap-3 min-w-0">
+                <div id="activeAvatarWrap" class="w-9 h-9 rounded-full bg-zinc-200 dark:bg-zinc-800 text-zinc-700 dark:text-zinc-200 flex items-center justify-center text-xs font-semibold overflow-hidden shrink-0">?</div>
+                <div class="min-w-0">
+                  <div id="activeCustomerName" class="text-sm font-semibold text-zinc-900 dark:text-white truncate">Select a conversation</div>
+                  <div id="activeCustomerMeta" class="text-[11px] text-zinc-500 truncate">Live customer chats, CRM tags &amp; AI control</div>
                 </div>
               </div>
 
-              <div id="activeChatControls" class="hidden items-center gap-2">
-                <button id="btnToggleHuman" onclick="toggleConversationAi()" class="px-3 py-1.5 rounded-lg border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 hover:bg-zinc-50 dark:hover:bg-zinc-800 text-xs font-medium text-zinc-700 dark:text-zinc-200 transition">
-                  Pause AI (Takeover)
+              <div id="activeChatControls" class="hidden flex-wrap items-center gap-2">
+                <!-- Pin Customer -->
+                <button id="btnPinConv" onclick="togglePinConversation()" title="Pin customer to top" class="px-2.5 py-1.5 rounded-lg border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 hover:bg-zinc-50 dark:hover:bg-zinc-800 text-xs font-medium text-zinc-700 dark:text-zinc-200 transition">
+                  Pin
                 </button>
+
+                <!-- CRM Status Tag (Processing / Sold / Follow-up) -->
+                <select id="convTagSelect" onchange="updateConversationTag(this.value)" class="px-2.5 py-1.5 rounded-lg border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-xs font-medium text-zinc-700 dark:text-zinc-200 focus:outline-none">
+                  <option value="processing">Processing</option>
+                  <option value="sold">Sold</option>
+                  <option value="followup">Follow-up</option>
+                  <option value="cancelled">Cancelled</option>
+                </select>
+
+                <!-- Per-Customer AI Reply ON/OFF Toggle -->
+                <label class="flex items-center gap-2 px-2.5 py-1.5 rounded-lg border border-zinc-200 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-900 cursor-pointer select-none">
+                  <span id="perChatAiLabel" class="text-xs font-medium text-zinc-700 dark:text-zinc-200">AI: ON</span>
+                  <input id="perChatAiToggle" onchange="toggleConversationAi(!this.checked)" type="checkbox" class="sr-only peer" />
+                  <div class="w-8 h-4.5 bg-zinc-300 dark:bg-zinc-700 rounded-full peer peer-checked:bg-emerald-600 relative transition-colors after:content-[''] after:absolute after:top-0.5 after:left-0.5 after:bg-white after:rounded-full after:h-3.5 after:w-3.5 after:transition-all peer-checked:after:translate-x-3.5"></div>
+                </label>
               </div>
             </div>
 
             <!-- Messages Thread -->
             <div id="chatMessages" class="flex-1 overflow-y-auto p-5 space-y-3">
               <div class="h-full flex flex-col items-center justify-center text-center text-zinc-400 space-y-2">
-                <svg class="w-9 h-9 text-zinc-300 dark:text-zinc-700" fill="none" stroke="currentColor" stroke-width="1.5" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M8 12h.01M12 12h.01M16 12h.01M21 12c0 4.418-4.03 8-9 8a9.863 9.863 0 01-4.255-.949L3 20l1.395-3.72C3.512 15.042 3 13.574 3 12c0-4.418 4.03-8 9-8s9 3.582 9 8z"/></svg>
-                <p class="text-xs max-w-xs">Select any customer on the left to watch live chats in real time, or click <strong class="text-zinc-600 dark:text-zinc-300">+ Test AI</strong> to simulate a customer.</p>
+                <p class="text-xs max-w-xs">Select a customer on the left or click <strong class="text-zinc-600 dark:text-zinc-300">+ Test AI</strong> to test live conversations.</p>
               </div>
             </div>
 
@@ -234,16 +266,16 @@
                 <div class="flex items-center gap-3">
                   <label class="flex items-center gap-1.5 cursor-pointer">
                     <input type="radio" name="composerMode" value="customer_test" checked class="accent-zinc-900 dark:accent-white" />
-                    <span>Simulate as Customer (AI will reply)</span>
+                    <span>Simulate Customer (AI replies)</span>
                   </label>
                   <label class="flex items-center gap-1.5 cursor-pointer">
                     <input type="radio" name="composerMode" value="human_reply" class="accent-zinc-900 dark:accent-white" />
-                    <span>Reply as Admin (Send to Customer)</span>
+                    <span>Reply as Owner (Manual)</span>
                   </label>
                 </div>
               </div>
               <div class="flex gap-2">
-                <input id="chatComposerInput" type="text" placeholder="Type a message (e.g. 'Sherpa blanket er dam koto?')" class="flex-1 bg-zinc-50 dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-xl px-3.5 py-2.5 text-sm text-zinc-900 dark:text-white placeholder-zinc-400 focus:outline-none focus:border-zinc-400" />
+                <input id="chatComposerInput" type="text" placeholder="Type a message (e.g. 'ছবি দেখান' or 'দাম কত?')" class="flex-1 bg-zinc-50 dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-xl px-3.5 py-2.5 text-sm text-zinc-900 dark:text-white placeholder-zinc-400 focus:outline-none focus:border-zinc-400" />
                 <button id="btnChatSend" type="submit" class="px-5 py-2.5 rounded-xl bg-zinc-900 hover:bg-zinc-800 dark:bg-white dark:hover:bg-zinc-200 text-white dark:text-zinc-900 text-sm font-medium transition">
                   Send
                 </button>
@@ -292,14 +324,14 @@
       </section>
 
       <!-- ================================================================ -->
-      <!-- TAB 3: PRODUCTS & BARGAINING                                     -->
+      <!-- TAB 3: PRODUCTS, BARGAINING & DIRECT IMAGE UPLOAD                -->
       <!-- ================================================================ -->
       <section id="tab-products" class="tab-panel hidden">
         <div class="grid grid-cols-1 lg:grid-cols-12 gap-6">
           <!-- Form -->
-          <div class="lg:col-span-4 bg-white dark:bg-[#111113] border border-zinc-200/80 dark:border-zinc-800/80 rounded-2xl p-5 space-y-4 h-fit shadow-[0_1px_3px_rgba(0,0,0,0.03)]">
+          <div class="lg:col-span-5 bg-white dark:bg-[#111113] border border-zinc-200/80 dark:border-zinc-800/80 rounded-2xl p-5 space-y-4 h-fit shadow-[0_1px_3px_rgba(0,0,0,0.03)]">
             <div class="flex items-center justify-between">
-              <h2 id="productFormTitle" class="text-sm font-semibold text-zinc-900 dark:text-white">Add Product</h2>
+              <h2 id="productFormTitle" class="text-sm font-semibold text-zinc-900 dark:text-white">Add / Edit Product</h2>
               <button id="btnCancelEdit" onclick="resetProductForm()" class="hidden text-xs text-zinc-500 hover:text-zinc-900 dark:hover:text-white">Cancel</button>
             </div>
 
@@ -332,9 +364,21 @@
               </div>
             </div>
 
-            <div>
-              <label class="block text-xs font-medium text-zinc-600 dark:text-zinc-400 mb-1">Product Image URL</label>
-              <input id="prodImageUrl" type="url" placeholder="https://..." class="w-full bg-zinc-50 dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-zinc-400" />
+            <!-- Direct Multi-Image Upload -->
+            <div class="space-y-2">
+              <label class="block text-xs font-medium text-zinc-600 dark:text-zinc-400">Product Photos (AI sends these when customer asks for pics)</label>
+              <label class="flex flex-col items-center justify-center border-2 border-dashed border-zinc-200 dark:border-zinc-800 rounded-xl p-4 cursor-pointer hover:bg-zinc-50 dark:hover:bg-zinc-900/60 transition">
+                <svg class="w-5 h-5 text-zinc-400 mb-1" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z"/></svg>
+                <span class="text-xs font-medium text-zinc-700 dark:text-zinc-300">Click to upload photos from PC / Phone</span>
+                <span class="text-[11px] text-zinc-400">JPG, PNG, WEBP — multiple photos supported</span>
+                <input id="prodFileInput" type="file" accept="image/*" multiple onchange="handleProductImageUpload(event)" class="hidden" />
+              </label>
+
+              <!-- Uploaded Thumbnails Preview -->
+              <div id="prodImagesPreview" class="flex flex-wrap gap-2"></div>
+
+              <!-- Optional Direct URL -->
+              <input id="prodImageUrl" type="url" placeholder="Or paste an image URL (optional): https://..." class="w-full bg-zinc-50 dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-lg px-3 py-1.5 text-xs focus:outline-none focus:border-zinc-400" />
             </div>
 
             <div>
@@ -348,25 +392,72 @@
           </div>
 
           <!-- Product Cards -->
-          <div class="lg:col-span-8 space-y-3">
+          <div class="lg:col-span-7 space-y-3">
             <div class="flex items-center justify-between">
-              <h2 class="text-sm font-semibold text-zinc-900 dark:text-white">Catalog &amp; AI Bargaining Rules</h2>
-              <span class="text-xs text-zinc-500">AI negotiates smoothly between Asking and Floor price</span>
+              <h2 class="text-sm font-semibold text-zinc-900 dark:text-white">Catalog &amp; Uploaded Photos</h2>
+              <span class="text-xs text-zinc-500">Click Edit on any product to add photos</span>
             </div>
-            <div id="productsList" class="grid grid-cols-1 md:grid-cols-2 gap-4"></div>
+            <div id="productsList" class="grid grid-cols-1 gap-4"></div>
           </div>
         </div>
       </section>
 
       <!-- ================================================================ -->
-      <!-- TAB 4: API, STEADFAST & DELIVERY                                 -->
+      <!-- TAB 4: AI TRAINING STUDIO (Q&A Rules + Custom Instructions)      -->
+      <!-- ================================================================ -->
+      <section id="tab-training" class="tab-panel hidden space-y-6">
+        <div class="grid grid-cols-1 lg:grid-cols-12 gap-6">
+          <!-- Add Training Rule Form -->
+          <div class="lg:col-span-5 space-y-5">
+            <div class="bg-white dark:bg-[#111113] border border-zinc-200/80 dark:border-zinc-800/80 rounded-2xl p-5 space-y-4 shadow-[0_1px_3px_rgba(0,0,0,0.03)]">
+              <div class="flex items-center justify-between">
+                <h2 id="trainFormTitle" class="text-sm font-semibold text-zinc-900 dark:text-white">Train AI: Add New Q&amp;A Rule</h2>
+                <button id="btnCancelTrain" onclick="resetTrainingForm()" class="hidden text-xs text-zinc-500 hover:text-zinc-900">Cancel</button>
+              </div>
+              <input type="hidden" id="trainId" />
+              <div>
+                <label class="block text-xs font-medium text-zinc-600 dark:text-zinc-400 mb-1">কাস্টমার যদি এটা বলে / জিজ্ঞেস করে:</label>
+                <input id="trainTrigger" type="text" placeholder="যেমন: রিটার্ন করা যাবে? / অরিজিনাল কি না?" class="w-full bg-zinc-50 dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-zinc-400" />
+              </div>
+              <div>
+                <label class="block text-xs font-medium text-zinc-600 dark:text-zinc-400 mb-1">তাহলে AI এই উত্তরটা দেবে:</label>
+                <textarea id="trainReply" rows="3" placeholder="যেমন: জি আপু, ডেলিভারি ম্যানের সামনে প্রোডাক্ট চেক করে পছন্দ না হলে সাথে সাথেই রিটার্ন করতে পারবেন।" class="w-full bg-zinc-50 dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-zinc-400"></textarea>
+              </div>
+              <button onclick="saveTrainingRule()" class="w-full py-2.5 rounded-lg bg-zinc-900 hover:bg-zinc-800 dark:bg-white dark:text-zinc-900 text-white text-sm font-medium transition">
+                Save Training Rule
+              </button>
+            </div>
+
+            <!-- Extra Custom Instructions -->
+            <div class="bg-white dark:bg-[#111113] border border-zinc-200/80 dark:border-zinc-800/80 rounded-2xl p-5 space-y-3 shadow-[0_1px_3px_rgba(0,0,0,0.03)]">
+              <h3 class="text-sm font-semibold text-zinc-900 dark:text-white">General AI Behavior Notes</h3>
+              <p class="text-xs text-zinc-500">যেকোনো অতিরিক্ত নিয়ম লিখুন যা AI সব মেসেজে মেনে চলবে (যেমন: অফার, ডেলিভারি নোট, শোরুমের ঠিকানা)।</p>
+              <textarea id="setCustomInstructions" rows="4" placeholder="যেমন: শুক্রবার ডেলিভারি বন্ধ থাকে। ২টা প্রোডাক্ট একসাথে নিলে ডেলিভারি চার্জ ফ্রি..." class="w-full bg-zinc-50 dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-zinc-400"></textarea>
+              <button onclick="saveAllSettings()" class="px-4 py-2 rounded-lg bg-zinc-900 hover:bg-zinc-800 dark:bg-white dark:text-zinc-900 text-white text-xs font-medium transition">
+                Save Behavior Notes
+              </button>
+            </div>
+          </div>
+
+          <!-- Active Training Rules List -->
+          <div class="lg:col-span-7 space-y-3">
+            <div class="flex items-center justify-between">
+              <h2 class="text-sm font-semibold text-zinc-900 dark:text-white">Active AI Training Knowledge Base</h2>
+              <span class="text-xs text-zinc-500">AI learns instantly — no restart needed</span>
+            </div>
+            <div id="trainingRulesList" class="space-y-3"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ================================================================ -->
+      <!-- TAB 5: API, STEADFAST & DELIVERY                                 -->
       <!-- ================================================================ -->
       <section id="tab-settings" class="tab-panel hidden space-y-5">
-        <!-- Webhook Card -->
         <div class="bg-white dark:bg-[#111113] border border-zinc-200/80 dark:border-zinc-800/80 rounded-2xl p-5 space-y-4 shadow-[0_1px_3px_rgba(0,0,0,0.03)]">
           <div>
-            <h2 class="text-sm font-semibold text-zinc-900 dark:text-white">Meta Webhook Connection</h2>
-            <p class="text-xs text-zinc-500 mt-0.5">Use this Callback URL and Verify Token in your Meta Developer App (Messenger, Comments, Instagram, WhatsApp).</p>
+            <h2 class="text-sm font-semibold text-zinc-900 dark:text-white">Meta Webhook Connection (Messenger &amp; FB Comments)</h2>
+            <p class="text-xs text-zinc-500 mt-0.5">Render.com-এ হোস্ট করার পর এই Callback URL ও Verify Token আপনার Meta App-এ বসাবেন (Messenger + Page <code>feed</code> subscribe করবেন)।</p>
           </div>
           <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
             <div>
@@ -387,10 +478,8 @@
         </div>
 
         <div class="grid grid-cols-1 lg:grid-cols-2 gap-5">
-          <!-- AI & Channels -->
           <div class="bg-white dark:bg-[#111113] border border-zinc-200/80 dark:border-zinc-800/80 rounded-2xl p-5 space-y-4 shadow-[0_1px_3px_rgba(0,0,0,0.03)]">
             <h3 class="text-sm font-semibold text-zinc-900 dark:text-white">AI &amp; Channel Tokens</h3>
-
             <div>
               <label class="block text-xs font-medium text-zinc-600 dark:text-zinc-400 mb-1">Google Gemini API Key</label>
               <input id="setGeminiKey" type="password" autocomplete="off" class="w-full bg-zinc-50 dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-lg px-3 py-2 text-xs font-mono" />
@@ -413,17 +502,14 @@
                 <input id="setWaPhoneId" type="text" autocomplete="off" class="w-full bg-zinc-50 dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-lg px-3 py-2 text-xs font-mono" />
               </div>
             </div>
-
             <label class="inline-flex items-center gap-2 text-xs text-zinc-500 cursor-pointer select-none">
               <input type="checkbox" onchange="toggleSecretVisibility(this.checked)" class="rounded accent-zinc-900" />
               Reveal secret keys
             </label>
           </div>
 
-          <!-- Steadfast & Delivery -->
           <div class="bg-white dark:bg-[#111113] border border-zinc-200/80 dark:border-zinc-800/80 rounded-2xl p-5 space-y-4 shadow-[0_1px_3px_rgba(0,0,0,0.03)]">
             <h3 class="text-sm font-semibold text-zinc-900 dark:text-white">Steadfast Courier &amp; Delivery</h3>
-
             <div>
               <label class="block text-xs font-medium text-zinc-600 dark:text-zinc-400 mb-1">Steadfast API Key</label>
               <input id="setSfApiKey" type="password" autocomplete="off" class="w-full bg-zinc-50 dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-lg px-3 py-2 text-xs font-mono" />
@@ -432,7 +518,10 @@
               <label class="block text-xs font-medium text-zinc-600 dark:text-zinc-400 mb-1">Steadfast Secret Key</label>
               <input id="setSfSecretKey" type="password" autocomplete="off" class="w-full bg-zinc-50 dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-lg px-3 py-2 text-xs font-mono" />
             </div>
-
+            <div>
+              <label class="block text-xs font-medium text-zinc-600 dark:text-zinc-400 mb-1">Public App URL (Render.com URL — for sending uploaded product photos)</label>
+              <input id="setPublicBaseUrl" type="url" placeholder="https://babuta-ai.onrender.com" class="w-full bg-zinc-50 dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-lg px-3 py-2 text-xs font-mono" />
+            </div>
             <div class="grid grid-cols-3 gap-3 pt-1">
               <div>
                 <label class="block text-xs font-medium text-zinc-600 dark:text-zinc-400 mb-1">Dhaka (৳)</label>
@@ -447,7 +536,6 @@
                 <input id="setFollowUpMins" type="number" min="0" class="w-full bg-zinc-50 dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-lg px-3 py-2 text-sm" />
               </div>
             </div>
-
             <div class="pt-2 flex justify-end">
               <button onclick="saveAllSettings()" class="px-5 py-2 rounded-lg bg-zinc-900 hover:bg-zinc-800 dark:bg-white dark:text-zinc-900 text-white text-xs font-semibold transition">
                 Save Changes
@@ -461,9 +549,11 @@
   </div>
 
   <script>
-    let appState = { settings: {}, products: [], orders: [], chatLogs: [], conversations: [], stats: {} };
+    let appState = { settings: {}, trainingRules: [], products: [], orders: [], chatLogs: [], conversations: [], stats: {} };
     let currentTab = 'inbox';
     let selectedConvKey = null;
+    let inboxFilter = 'all';
+    let formUploadedImages = [];
 
     function toggleTheme() {
       const isDark = document.documentElement.classList.toggle('dark');
@@ -502,7 +592,8 @@
       const titles = {
         inbox: 'Live Customer Inbox',
         orders: 'Orders & Steadfast Dispatch',
-        products: 'Products & Bargaining',
+        products: 'Products, Bargaining & Photos',
+        training: 'AI Training Studio',
         settings: 'API, Steadfast & Delivery',
       };
       document.getElementById('pageTitle').textContent = titles[tab] || 'Dashboard';
@@ -518,6 +609,16 @@
       if (activeNav) {
         activeNav.className = 'nav-item w-full flex items-center justify-between px-3 py-2.5 rounded-lg text-sm font-medium transition bg-zinc-100 dark:bg-zinc-800 text-zinc-900 dark:text-white';
       }
+    }
+
+    function setInboxFilter(flt) {
+      inboxFilter = flt;
+      document.querySelectorAll('.flt-btn').forEach((b) => {
+        b.className = 'flt-btn px-2.5 py-1 rounded-md text-[11px] font-medium transition text-zinc-500 hover:bg-zinc-100 dark:hover:bg-zinc-800';
+      });
+      const active = document.getElementById('flt-' + flt);
+      if (active) active.className = 'flt-btn px-2.5 py-1 rounded-md text-[11px] font-medium transition bg-zinc-900 text-white dark:bg-white dark:text-zinc-900';
+      renderInboxList();
     }
 
     function copyText(id) {
@@ -555,12 +656,13 @@
       document.getElementById('badgeChats').textContent = (appState.conversations || []).length;
       document.getElementById('badgeOrders').textContent = st.totalOrders ?? 0;
       document.getElementById('badgeProducts').textContent = st.activeProducts ?? 0;
+      document.getElementById('badgeRules').textContent = (appState.trainingRules || []).length;
 
       document.getElementById('toggleAiReply').checked = Boolean(s.aiReplyEnabled);
       document.getElementById('toggleCommentReply').checked = Boolean(s.commentReplyEnabled);
       document.getElementById('toggleAutoSteadfast').checked = Boolean(s.autoSteadfast);
 
-      document.getElementById('webhookUrlDisplay').value = window.location.origin + '/webhook';
+      document.getElementById('webhookUrlDisplay').value = (s.publicBaseUrl || window.location.origin).replace(/\/+$/, '') + '/webhook';
       if (document.activeElement?.closest('#tab-settings') == null) {
         document.getElementById('setVerifyToken').value = s.verifyToken || 'babuta_secret_2026';
         document.getElementById('setGeminiKey').value = s.geminiApiKey || '';
@@ -570,57 +672,82 @@
         document.getElementById('setWaPhoneId').value = s.waPhoneNumberId || '';
         document.getElementById('setSfApiKey').value = s.steadfastApiKey || '';
         document.getElementById('setSfSecretKey').value = s.steadfastSecretKey || '';
+        document.getElementById('setPublicBaseUrl').value = s.publicBaseUrl || '';
         document.getElementById('setDhakaFee').value = s.dhakaDeliveryCharge ?? 70;
         document.getElementById('setOutsideFee').value = s.outsideDhakaDeliveryCharge ?? 130;
         document.getElementById('setFollowUpMins').value = s.followUpMinutes ?? 30;
+      }
+      if (document.activeElement?.id !== 'setCustomInstructions') {
+        document.getElementById('setCustomInstructions').value = s.customInstructions || '';
       }
 
       renderInboxList();
       renderActiveConversation();
       renderOrders();
       renderProducts();
+      renderTrainingRules();
+    }
+
+    function getTagBadge(tag) {
+      const map = {
+        sold: { label: 'Sold', cls: 'bg-emerald-50 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-300' },
+        processing: { label: 'Processing', cls: 'bg-amber-50 dark:bg-amber-950 text-amber-700 dark:text-amber-300' },
+        followup: { label: 'Follow-up', cls: 'bg-indigo-50 dark:bg-indigo-950 text-indigo-700 dark:text-indigo-300' },
+        cancelled: { label: 'Cancelled', cls: 'bg-red-50 dark:bg-red-950 text-red-700 dark:text-red-300' },
+      };
+      return map[tag] || { label: 'New', cls: 'bg-zinc-100 dark:bg-zinc-800 text-zinc-600 dark:text-zinc-300' };
+    }
+
+    function renderAvatar(name, profilePic, active = false) {
+      if (profilePic) {
+        return `<img src="${escapeHtml(profilePic)}" alt="${escapeHtml(name)}" class="w-full h-full object-cover" />`;
+      }
+      return `<span>${escapeHtml((name || 'C').slice(0, 2).toUpperCase())}</span>`;
     }
 
     function renderInboxList() {
       const container = document.getElementById('conversationList');
       const q = (document.getElementById('inboxSearch').value || '').toLowerCase();
-      const convs = (appState.conversations || []).filter(
+      let convs = (appState.conversations || []).filter(
         (c) =>
           (c.customerName || '').toLowerCase().includes(q) ||
           (c.lastMessage || '').toLowerCase().includes(q) ||
           (c.senderId || '').toLowerCase().includes(q)
       );
 
+      if (inboxFilter === 'pinned') convs = convs.filter((c) => c.pinned);
+      else if (inboxFilter === 'processing') convs = convs.filter((c) => c.tag === 'processing');
+      else if (inboxFilter === 'sold') convs = convs.filter((c) => c.tag === 'sold');
+
       if (convs.length === 0) {
-        container.innerHTML = '<div class="p-8 text-center text-xs text-zinc-400">No conversations found.</div>';
+        container.innerHTML = '<div class="p-8 text-center text-xs text-zinc-400">No conversations match this filter.</div>';
         return;
       }
 
       container.innerHTML = convs
         .map((c) => {
           const active = c.key === selectedConvKey;
-          const initials = (c.customerName || 'C').slice(0, 2).toUpperCase();
+          const tb = getTagBadge(c.tag);
           return `
             <button onclick="selectConversation('${escapeHtml(c.key)}')" class="w-full text-left px-4 py-3 flex items-start gap-3 transition ${
-            active
-              ? 'bg-zinc-100/90 dark:bg-zinc-800/80'
-              : 'hover:bg-zinc-50 dark:hover:bg-zinc-900/60'
+            active ? 'bg-zinc-100/90 dark:bg-zinc-800/80' : 'hover:bg-zinc-50 dark:hover:bg-zinc-900/60'
           }">
-              <div class="w-9 h-9 rounded-full shrink-0 flex items-center justify-center text-xs font-semibold ${
-                active
-                  ? 'bg-zinc-900 text-white dark:bg-white dark:text-zinc-900'
-                  : 'bg-zinc-200/80 dark:bg-zinc-800 text-zinc-700 dark:text-zinc-300'
-              }">${escapeHtml(initials)}</div>
+              <div class="w-9 h-9 rounded-full shrink-0 flex items-center justify-center text-xs font-semibold overflow-hidden ${
+                active ? 'bg-zinc-900 text-white dark:bg-white dark:text-zinc-900' : 'bg-zinc-200/80 dark:bg-zinc-800 text-zinc-700 dark:text-zinc-300'
+              }">${renderAvatar(c.customerName, c.profilePic, active)}</div>
               <div class="min-w-0 flex-1">
                 <div class="flex items-center justify-between gap-2">
-                  <span class="text-xs font-semibold text-zinc-900 dark:text-white truncate">${escapeHtml(c.customerName)}</span>
+                  <span class="text-xs font-semibold text-zinc-900 dark:text-white truncate flex items-center gap-1">
+                    ${c.pinned ? '<span title="Pinned" class="text-[11px]">📌</span>' : ''}
+                    ${escapeHtml(c.customerName)}
+                  </span>
                   <span class="text-[10px] text-zinc-400 shrink-0">${formatTime(c.lastInteractionAt)}</span>
                 </div>
                 <p class="text-xs text-zinc-500 dark:text-zinc-400 truncate mt-0.5">${escapeHtml(c.lastMessage || 'No messages')}</p>
-                <div class="flex items-center gap-1.5 mt-1.5">
+                <div class="flex flex-wrap items-center gap-1.5 mt-1.5">
                   <span class="text-[10px] px-1.5 py-0.5 rounded bg-zinc-200/60 dark:bg-zinc-800 text-zinc-600 dark:text-zinc-400 uppercase font-medium">${escapeHtml(c.channel)}</span>
-                  ${c.hasConfirmedOrder ? '<span class="text-[10px] px-1.5 py-0.5 rounded bg-emerald-50 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-300 font-medium">Ordered</span>' : ''}
-                  ${c.aiPaused ? '<span class="text-[10px] px-1.5 py-0.5 rounded bg-amber-50 dark:bg-amber-950 text-amber-700 dark:text-amber-300 font-medium">Human Mode</span>' : ''}
+                  <span class="text-[10px] px-1.5 py-0.5 rounded font-medium ${tb.cls}">${tb.label}</span>
+                  ${c.aiPaused ? '<span class="text-[10px] px-1.5 py-0.5 rounded bg-zinc-900/10 dark:bg-white/10 text-zinc-700 dark:text-zinc-300 font-medium">AI Off</span>' : ''}
                 </div>
               </div>
             </button>
@@ -647,12 +774,20 @@
 
       controls.classList.remove('hidden');
       controls.classList.add('flex');
-      document.getElementById('activeAvatar').textContent = (conv.customerName || 'C').slice(0, 2).toUpperCase();
-      document.getElementById('activeCustomerName').textContent = conv.customerName;
-      document.getElementById('activeCustomerMeta').textContent = `${conv.channel.toUpperCase()} • ID: ${conv.senderId} • ${conv.aiPaused ? 'AI Paused (Manual Reply)' : 'AI Auto-Reply Active'}`;
 
-      const btnHuman = document.getElementById('btnToggleHuman');
-      btnHuman.textContent = conv.aiPaused ? 'Resume AI Auto-Reply' : 'Pause AI (Human Takeover)';
+      document.getElementById('activeAvatarWrap').innerHTML = renderAvatar(conv.customerName, conv.profilePic);
+      document.getElementById('activeCustomerName').textContent = conv.customerName;
+      document.getElementById('activeCustomerMeta').textContent = `${conv.channel.toUpperCase()} • ID: ${conv.senderId}`;
+
+      const btnPin = document.getElementById('btnPinConv');
+      btnPin.textContent = conv.pinned ? '📌 Pinned' : 'Pin';
+      btnPin.className = conv.pinned
+        ? 'px-2.5 py-1.5 rounded-lg bg-zinc-900 text-white dark:bg-white dark:text-zinc-900 text-xs font-medium transition'
+        : 'px-2.5 py-1.5 rounded-lg border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 hover:bg-zinc-50 dark:hover:bg-zinc-800 text-xs font-medium text-zinc-700 dark:text-zinc-200 transition';
+
+      document.getElementById('convTagSelect').value = conv.tag || 'processing';
+      document.getElementById('perChatAiToggle').checked = !conv.aiPaused;
+      document.getElementById('perChatAiLabel').textContent = conv.aiPaused ? 'AI: OFF' : 'AI: ON';
 
       if (!conv.history || conv.history.length === 0) {
         msgsEl.innerHTML = '<div class="text-center text-xs text-zinc-400 py-10">No messages in this thread yet.</div>';
@@ -675,7 +810,7 @@
                   ? 'bg-brand-600 text-white rounded-tr-sm'
                   : 'bg-zinc-900 dark:bg-zinc-100 text-white dark:text-zinc-900 rounded-tr-sm'
               }">${escapeHtml(m.text)}${
-                m.imageUrl ? `<img src="${escapeHtml(m.imageUrl)}" class="mt-2 max-h-48 rounded-lg border border-black/10" />` : ''
+                m.imageUrl ? `<img src="${escapeHtml(m.imageUrl)}" class="mt-2 max-h-52 rounded-lg border border-black/10" />` : ''
               }</div>
             </div>
           `;
@@ -685,12 +820,48 @@
       msgsEl.scrollTop = msgsEl.scrollHeight;
     }
 
+    async function togglePinConversation() {
+      const conv = (appState.conversations || []).find((c) => c.key === selectedConvKey);
+      if (!conv) return;
+      await fetch('/api/inbox/meta', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ key: conv.key, pinned: !conv.pinned }),
+      });
+      showToast(!conv.pinned ? 'Customer pinned to top' : 'Customer unpinned');
+      loadState(true);
+    }
+
+    async function updateConversationTag(tag) {
+      const conv = (appState.conversations || []).find((c) => c.key === selectedConvKey);
+      if (!conv) return;
+      await fetch('/api/inbox/meta', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ key: conv.key, tag }),
+      });
+      showToast('Marked as ' + tag.toUpperCase());
+      loadState(true);
+    }
+
+    async function toggleConversationAi(aiPaused) {
+      const conv = (appState.conversations || []).find((c) => c.key === selectedConvKey);
+      if (!conv) return;
+      await fetch('/api/inbox/toggle-ai', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ key: conv.key, aiPaused }),
+      });
+      showToast(aiPaused ? 'AI turned OFF for this customer' : 'AI turned ON for this customer');
+      loadState(true);
+    }
+
     function startNewTestChat() {
       selectedConvKey = 'messenger:dashboard-tester';
       const radio = document.querySelector('input[name="composerMode"][value="customer_test"]');
       if (radio) radio.checked = true;
       document.getElementById('chatComposerInput').focus();
-      showToast('Type a customer message below to test BABUTA AI!');
+      showToast('Type a customer message below to test AI!');
     }
 
     async function syncFacebookInbox(btn) {
@@ -708,24 +879,6 @@
       } finally {
         btn.disabled = false;
         btn.textContent = orig;
-      }
-    }
-
-    async function toggleConversationAi() {
-      const conv = (appState.conversations || []).find((c) => c.key === selectedConvKey);
-      if (!conv) return;
-      try {
-        const res = await fetch('/api/inbox/toggle-ai', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ key: conv.key, aiPaused: !conv.aiPaused }),
-        });
-        const data = await res.json();
-        if (!res.ok) throw new Error('Failed to toggle AI');
-        showToast(data.aiPaused ? 'AI paused for this customer (Human Mode)' : 'AI Auto-Reply resumed');
-        loadState(true);
-      } catch (err) {
-        showToast(err.message, 'error');
       }
     }
 
@@ -764,9 +917,7 @@
           if (!res.ok || !data.success) throw new Error(data.error || 'AI error');
           selectedConvKey = `messenger:${senderId}`;
           input.value = '';
-          if (data.meta?.orderId) {
-            showToast(`Order ${data.meta.orderId} captured automatically!`);
-          }
+          if (data.meta?.orderId) showToast(`Order ${data.meta.orderId} captured automatically!`);
         }
         await loadState(true);
       } catch (err) {
@@ -775,6 +926,59 @@
         btn.disabled = false;
         btn.textContent = 'Send';
       }
+    }
+
+    // ---- PRODUCT IMAGE UPLOAD ----
+    async function handleProductImageUpload(e) {
+      const files = Array.from(e.target.files || []);
+      if (files.length === 0) return;
+
+      for (const file of files) {
+        const dataUrl = await new Promise((resolve) => {
+          const reader = new FileReader();
+          reader.onload = () => resolve(reader.result);
+          reader.readAsDataURL(file);
+        });
+        try {
+          const res = await fetch('/api/upload-image', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ dataUrl, filename: file.name }),
+          });
+          const data = await res.json();
+          if (data.success && data.url) {
+            formUploadedImages.push(data.url);
+          }
+        } catch (err) {
+          showToast('Upload failed for ' + file.name, 'error');
+        }
+      }
+      e.target.value = '';
+      renderFormImagesPreview();
+      showToast('Photo(s) uploaded! Click Save Product to attach.');
+    }
+
+    function removeFormImage(idx) {
+      formUploadedImages.splice(idx, 1);
+      renderFormImagesPreview();
+    }
+
+    function renderFormImagesPreview() {
+      const el = document.getElementById('prodImagesPreview');
+      if (formUploadedImages.length === 0) {
+        el.innerHTML = '';
+        return;
+      }
+      el.innerHTML = formUploadedImages
+        .map(
+          (url, i) => `
+          <div class="relative group w-16 h-16 rounded-lg overflow-hidden border border-zinc-200 dark:border-zinc-700">
+            <img src="${escapeHtml(url)}" class="w-full h-full object-cover" />
+            <button type="button" onclick="removeFormImage(${i})" class="absolute top-0.5 right-0.5 w-4 h-4 rounded-full bg-zinc-900/80 text-white text-[10px] flex items-center justify-center">×</button>
+          </div>
+        `
+        )
+        .join('');
     }
 
     function renderOrders() {
@@ -799,7 +1003,6 @@
                  <span class="inline-block px-2.5 py-1 rounded-md bg-zinc-100 dark:bg-zinc-800 text-zinc-800 dark:text-zinc-200 font-mono text-xs font-medium">
                    CID: ${escapeHtml(o.steadfastConsignmentId)}
                  </span>
-                 ${o.steadfastTrackingCode ? `<div class="text-[11px] text-zinc-400 mt-0.5">${escapeHtml(o.steadfastTrackingCode)}</div>` : ''}
                </div>`
             : `<div class="flex items-center justify-end gap-1.5">
                  <button onclick="sendToSteadfast('${o.id}', this)" class="px-3 py-1.5 rounded-lg bg-zinc-900 hover:bg-zinc-800 dark:bg-white dark:text-zinc-900 text-white text-xs font-medium transition">
@@ -843,44 +1046,126 @@
       const container = document.getElementById('productsList');
       const products = appState.products || [];
       if (products.length === 0) {
-        container.innerHTML = '<div class="col-span-2 text-center text-zinc-400 text-xs py-10">No products added yet.</div>';
+        container.innerHTML = '<div class="text-center text-zinc-400 text-xs py-10">No products added yet.</div>';
         return;
       }
 
       container.innerHTML = products
-        .map(
-          (p) => `
-        <div class="bg-white dark:bg-[#111113] border border-zinc-200/80 dark:border-zinc-800/80 rounded-2xl p-4 flex flex-col justify-between gap-3 shadow-[0_1px_2px_rgba(0,0,0,0.03)]">
-          <div class="space-y-2.5">
-            <div class="flex items-start justify-between gap-2">
-              <h3 class="font-semibold text-zinc-900 dark:text-white text-sm leading-snug">${escapeHtml(p.name)}</h3>
-              <div class="flex gap-1 shrink-0">
-                <button onclick="editProduct('${p.id}')" class="px-2.5 py-1 rounded-md border border-zinc-200 dark:border-zinc-700 text-[11px] font-medium hover:bg-zinc-50 dark:hover:bg-zinc-800">Edit</button>
-                <button onclick="deleteProduct('${p.id}')" class="px-2 py-1 rounded-md border border-zinc-200 dark:border-zinc-700 text-[11px] text-zinc-400 hover:text-red-600">Delete</button>
+        .map((p) => {
+          const allImgs = [...new Set([...(Array.isArray(p.images) ? p.images : []), ...(p.imageUrl ? [p.imageUrl] : [])])];
+          return `
+            <div class="bg-white dark:bg-[#111113] border border-zinc-200/80 dark:border-zinc-800/80 rounded-2xl p-4 space-y-3 shadow-[0_1px_2px_rgba(0,0,0,0.03)]">
+              <div class="flex items-start justify-between gap-2">
+                <div>
+                  <h3 class="font-semibold text-zinc-900 dark:text-white text-sm">${escapeHtml(p.name)}</h3>
+                  <div class="flex items-center gap-2 text-xs mt-1.5">
+                    <span class="px-2 py-0.5 rounded-md bg-zinc-100 dark:bg-zinc-800 text-zinc-900 dark:text-white font-semibold">Asking ৳${p.askingPrice}</span>
+                    <span class="text-zinc-400">→</span>
+                    <span class="px-2 py-0.5 rounded-md bg-zinc-50 dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 text-zinc-600 dark:text-zinc-300 font-medium">Floor ৳${p.lowestPrice}</span>
+                  </div>
+                </div>
+                <div class="flex gap-1.5 shrink-0">
+                  <button onclick="editProduct('${p.id}')" class="px-2.5 py-1 rounded-md border border-zinc-200 dark:border-zinc-700 text-xs font-medium hover:bg-zinc-50 dark:hover:bg-zinc-800">Edit / Add Photos</button>
+                  <button onclick="deleteProduct('${p.id}')" class="px-2 py-1 rounded-md border border-zinc-200 dark:border-zinc-700 text-xs text-zinc-400 hover:text-red-600">Delete</button>
+                </div>
               </div>
-            </div>
 
-            <div class="flex items-center gap-2 text-xs">
-              <span class="px-2.5 py-1 rounded-md bg-zinc-100 dark:bg-zinc-800 text-zinc-900 dark:text-white font-semibold">Asking ৳${p.askingPrice}</span>
-              <span class="text-zinc-400">→</span>
-              <span class="px-2.5 py-1 rounded-md bg-zinc-50 dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 text-zinc-600 dark:text-zinc-300 font-medium">Floor ৳${p.lowestPrice}</span>
-            </div>
+              <div class="text-xs text-zinc-500 space-y-1">
+                <div><strong class="text-zinc-700 dark:text-zinc-300 font-medium">Sizes:</strong> ${escapeHtml(p.sizes || '-')} &nbsp;|&nbsp; <strong class="text-zinc-700 dark:text-zinc-300 font-medium">Colors:</strong> ${escapeHtml(p.colors || '-')}</div>
+                <p class="text-zinc-600 dark:text-zinc-400 leading-relaxed">${escapeHtml(p.details || '')}</p>
+              </div>
 
-            <div class="text-xs text-zinc-500 space-y-1">
-              <div><strong class="text-zinc-700 dark:text-zinc-300 font-medium">Sizes:</strong> ${escapeHtml(p.sizes || '-')}</div>
-              <div><strong class="text-zinc-700 dark:text-zinc-300 font-medium">Colors:</strong> ${escapeHtml(p.colors || '-')}</div>
-              <p class="text-zinc-600 dark:text-zinc-400 pt-1 leading-relaxed">${escapeHtml(p.details || '')}</p>
+              ${
+                allImgs.length > 0
+                  ? `<div class="flex flex-wrap gap-2 pt-1">${allImgs
+                      .map((u) => `<img src="${escapeHtml(u)}" class="w-16 h-16 object-cover rounded-lg border border-zinc-200 dark:border-zinc-800" />`)
+                      .join('')}</div>`
+                  : `<div class="text-[11px] text-zinc-400 italic">No photos uploaded yet — click "Edit / Add Photos" to upload.</div>`
+              }
             </div>
+          `;
+        })
+        .join('');
+    }
 
-            ${p.imageUrl ? `<img src="${escapeHtml(p.imageUrl)}" class="w-full h-32 object-cover rounded-xl border border-zinc-200 dark:border-zinc-800 mt-1" />` : ''}
+    function renderTrainingRules() {
+      const container = document.getElementById('trainingRulesList');
+      const rules = appState.trainingRules || [];
+      if (rules.length === 0) {
+        container.innerHTML = '<div class="text-center text-zinc-400 text-xs py-10 bg-white dark:bg-[#111113] rounded-2xl border border-zinc-200 dark:border-zinc-800">No training rules yet. Add your first Q&amp;A rule on the left!</div>';
+        return;
+      }
+      container.innerHTML = rules
+        .map(
+          (r) => `
+        <div class="bg-white dark:bg-[#111113] border border-zinc-200/80 dark:border-zinc-800/80 rounded-2xl p-4 space-y-2 shadow-[0_1px_2px_rgba(0,0,0,0.03)] ${r.active === false ? 'opacity-60' : ''}">
+          <div class="flex items-start justify-between gap-2">
+            <div class="text-xs font-semibold text-zinc-900 dark:text-white">Q: ${escapeHtml(r.trigger)}</div>
+            <div class="flex items-center gap-1.5 shrink-0">
+              <button onclick="toggleTrainingRule('${r.id}', ${r.active === false})" class="px-2 py-0.5 rounded border border-zinc-200 dark:border-zinc-700 text-[11px] font-medium">${r.active === false ? 'Enable' : 'Disable'}</button>
+              <button onclick="editTrainingRule('${r.id}')" class="px-2 py-0.5 rounded border border-zinc-200 dark:border-zinc-700 text-[11px] font-medium">Edit</button>
+              <button onclick="deleteTrainingRule('${r.id}')" class="px-2 py-0.5 rounded border border-zinc-200 dark:border-zinc-700 text-[11px] text-zinc-400 hover:text-red-600">✕</button>
+            </div>
           </div>
+          <p class="text-xs text-zinc-600 dark:text-zinc-300 bg-zinc-50 dark:bg-zinc-900 rounded-lg p-2.5 leading-relaxed">A: ${escapeHtml(r.reply)}</p>
         </div>
       `
         )
         .join('');
     }
 
-    async function saveAllSettings() {
+    function editTrainingRule(id) {
+      const r = (appState.trainingRules || []).find((x) => x.id === id);
+      if (!r) return;
+      document.getElementById('trainId').value = r.id;
+      document.getElementById('trainTrigger').value = r.trigger;
+      document.getElementById('trainReply').value = r.reply;
+      document.getElementById('trainFormTitle').textContent = 'Edit Training Rule';
+      document.getElementById('btnCancelTrain').classList.remove('hidden');
+    }
+
+    function resetTrainingForm() {
+      document.getElementById('trainId').value = '';
+      document.getElementById('trainTrigger').value = '';
+      document.getElementById('trainReply').value = '';
+      document.getElementById('trainFormTitle').textContent = 'Train AI: Add New Q&A Rule';
+      document.getElementById('btnCancelTrain').classList.add('hidden');
+    }
+
+    async function saveTrainingRule() {
+      const id = document.getElementById('trainId').value;
+      const trigger = document.getElementById('trainTrigger').value.trim();
+      const reply = document.getElementById('trainReply').value.trim();
+      if (!trigger || !reply) return showToast('Enter both question and AI reply', 'error');
+
+      const res = await fetch(id ? '/api/training/' + id : '/api/training', {
+        method: id ? 'PUT' : 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ trigger, reply }),
+      });
+      if (res.ok) {
+        resetTrainingForm();
+        showToast('AI trained with new rule!');
+        loadState(true);
+      }
+    }
+
+    async function toggleTrainingRule(id, active) {
+      await fetch('/api/training/' + id, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ active }),
+      });
+      loadState(true);
+    }
+
+    async function deleteTrainingRule(id) {
+      await fetch('/api/training/' + id, { method: 'DELETE' });
+      showToast('Rule removed');
+      loadState(true);
+    }
+
+    async function saveAllSettings(silentToast = false) {
       const payload = {
         aiReplyEnabled: document.getElementById('toggleAiReply').checked,
         commentReplyEnabled: document.getElementById('toggleCommentReply').checked,
@@ -893,6 +1178,8 @@
         waPhoneNumberId: document.getElementById('setWaPhoneId').value,
         steadfastApiKey: document.getElementById('setSfApiKey').value,
         steadfastSecretKey: document.getElementById('setSfSecretKey').value,
+        publicBaseUrl: document.getElementById('setPublicBaseUrl').value,
+        customInstructions: document.getElementById('setCustomInstructions').value,
         dhakaDeliveryCharge: Number(document.getElementById('setDhakaFee').value) || 70,
         outsideDhakaDeliveryCharge: Number(document.getElementById('setOutsideFee').value) || 130,
         followUpMinutes: Number(document.getElementById('setFollowUpMins').value) || 30,
@@ -904,10 +1191,8 @@
         body: JSON.stringify(payload),
       });
       if (res.ok) {
-        showToast('Settings saved');
+        showToast(silentToast ? 'Updated' : 'All settings saved');
         loadState(true);
-      } else {
-        showToast('Failed to save settings', 'error');
       }
     }
 
@@ -920,9 +1205,11 @@
       document.getElementById('prodLowest').value = p.lowestPrice;
       document.getElementById('prodSizes').value = p.sizes || '';
       document.getElementById('prodColors').value = p.colors || '';
-      document.getElementById('prodImageUrl').value = p.imageUrl || '';
+      document.getElementById('prodImageUrl').value = p.imageUrl && p.imageUrl.startsWith('http') ? p.imageUrl : '';
       document.getElementById('prodDetails').value = p.details || '';
-      document.getElementById('productFormTitle').textContent = 'Edit Product';
+      formUploadedImages = Array.isArray(p.images) ? [...p.images] : (p.imageUrl ? [p.imageUrl] : []);
+      renderFormImagesPreview();
+      document.getElementById('productFormTitle').textContent = 'Edit Product & Photos';
       document.getElementById('btnCancelEdit').classList.remove('hidden');
     }
 
@@ -930,19 +1217,25 @@
       ['prodId', 'prodName', 'prodAsking', 'prodLowest', 'prodSizes', 'prodColors', 'prodImageUrl', 'prodDetails'].forEach((id) => {
         document.getElementById(id).value = '';
       });
-      document.getElementById('productFormTitle').textContent = 'Add Product';
+      formUploadedImages = [];
+      renderFormImagesPreview();
+      document.getElementById('productFormTitle').textContent = 'Add / Edit Product';
       document.getElementById('btnCancelEdit').classList.add('hidden');
     }
 
     async function saveProduct() {
       const id = document.getElementById('prodId').value;
+      const extraUrl = document.getElementById('prodImageUrl').value.trim();
+      const images = [...new Set([...formUploadedImages, ...(extraUrl ? [extraUrl] : [])])];
+
       const payload = {
         name: document.getElementById('prodName').value.trim(),
         askingPrice: Number(document.getElementById('prodAsking').value),
         lowestPrice: Number(document.getElementById('prodLowest').value),
         sizes: document.getElementById('prodSizes').value.trim(),
         colors: document.getElementById('prodColors').value.trim(),
-        imageUrl: document.getElementById('prodImageUrl').value.trim(),
+        imageUrl: images[0] || '',
+        images,
         details: document.getElementById('prodDetails').value.trim(),
       };
       if (!payload.name || !payload.askingPrice) return showToast('Name and asking price required', 'error');
@@ -954,7 +1247,7 @@
       });
       if (res.ok) {
         resetProductForm();
-        showToast(id ? 'Product updated' : 'Product added');
+        showToast(id ? 'Product & photos saved!' : 'Product added!');
         loadState(true);
       }
     }
@@ -991,6 +1284,7 @@
     }
 
     switchTab('inbox');
+    setInboxFilter('all');
     loadState();
     setInterval(() => loadState(true), 5000);
   </script>
