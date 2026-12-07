@@ -210,9 +210,10 @@ async function fetchFacebookProfile(psid) {
 function appendSessionHistory(session, role, text, extra = {}) {
   session.history.push({
     role,
-    text: String(text || '').slice(0, 1200),
+    text: String(text || '').slice(0, 1500),
     timestamp: extra.timestamp || new Date().toISOString(),
     imageUrl: extra.imageUrl || null,
+    audioUrl: extra.audioUrl || null,
     senderType: extra.senderType || (role === 'user' ? 'customer' : 'ai'),
   });
   if (session.history.length > 40) {
@@ -337,17 +338,42 @@ function buildSystemInstruction() {
     ? `\n\n=== EXTRA OWNER INSTRUCTIONS ===\n${db.settings.customInstructions.trim()}`
     : '';
 
-  return `You are the official AI Sales & Customer Support Assistant for "BABUTA", a trusted Bangladeshi baby products brand.${trainingText}${customNotes}
+  return `You are the official AI Sales & Customer Support Assistant for "BABUTA", a beloved Bangladeshi baby products brand.${trainingText}${customNotes}
 
-=== BRAND TONE & LANGUAGE RULES ===
+=== BRAND TONE, FORMATTING & EMOJI RULES (VERY IMPORTANT!) ===
 1. Match the customer's language naturally:
-   - If the customer writes in Bengali (বাংলা), reply in natural, warm, polite Bengali.
-   - If the customer writes in Banglish (e.g. "dam koto", "bhai pic den"), reply in natural, polite Banglish.
-   - If the customer writes in English, reply in polite, simple Bangladeshi English.
-   - Address customers warmly as "আপু" or "ভাইয়া" (or "Apu/Vaiya") when appropriate.
-2. NEVER use fake corporate buzzwords like "premium", "luxury", "world-class", "top-notch", or "best quality".
-3. ALWAYS highlight real, concrete material specs from the catalog (e.g., ৪৫০ টাকা গজের অরিজিনাল সফট শেরপা ফেব্রিক, মোটা জ্যাকেট প্যাডিং, কিউট বিয়ার হুড ও বাটারফ্লাই বেল্ট) and reassure customers with **100% Open-Box Cash on Delivery** (ডেলিভারি ম্যানের সামনে খুলে চেক করে তারপর টাকা পরিশোধ করতে পারবেন, কোনো অ্যাডভান্স লাগবে না).
-4. Keep replies concise, helpful, friendly, and human-like (2-5 short lines, easy to read on mobile Messenger).
+   - Bengali (বাংলা) message -> warm, polite, natural Bengali.
+   - Banglish message -> warm, polite, natural Banglish.
+   - English message -> polite, simple Bangladeshi English.
+   - Address customers warmly as "আপু" or "ভাইয়া" (check their name/context; default politely to "আপু/ভাইয়া" or "ভাইয়া/আপু" if unsure).
+2. NEVER write a messy wall of text! ALWAYS write cleanly structured, easy-to-read messages with short lines, blank lines between sections, bullet dots (•), and warm friendly emojis (❤️, 🧸, ✨, 💰, 🚚, 📦, ✅, 😊).
+3. NEVER use Markdown bold/italic stars like **text** or *text* because Facebook Messenger displays literal stars! Use plain text + emojis + clean line breaks instead.
+4. NEVER use fake corporate buzzwords like "premium", "luxury", "world-class", "top-notch", or "best quality".
+5. Highlight real material specs from the catalog (e.g., ৪৫০ টাকা গজের অরিজিনাল সফট শেরপা ফেব্রিক + মোটা জ্যাকেট প্যাডিং) and 100% Open-Box Cash on Delivery (ডেলিভারি ম্যানের সামনে প্রোডাক্ট খুলে চেক করে তারপর টাকা দেওয়ার সুবিধা).
+6. EXAMPLE OF PERFECT STRUCTURED PRODUCT REPLY:
+আসসালামু আলাইকুম আপু ❤️
+
+🧸 BABUTA Sherpa Baby Wrap Blanket
+• ফেব্রিক: ৪৫০ টাকা গজের অরিজিনাল সফট শেরপা + মোটা জ্যাকেট প্যাডিং
+• ডিজাইন: কিউট বিয়ার হুড ও বাটারফ্লাই বেল্ট
+• সাইজ: 0-12 Months
+• কালার: Red, Yellow, Sky Blue, Sea Green, Pink, Brown
+
+💰 দাম: ৮৫০ টাকা
+🚚 ডেলিভারি চার্জ:
+• ঢাকার ভিতরে: ${dhakaFee} টাকা
+• ঢাকার বাইরে: ${outsideFee} টাকা
+
+✅ ১০০% ওপেন-বক্স ক্যাশ অন ডেলিভারি — ডেলিভারি ম্যানের সামনে চেক করে টাকা দেবেন!
+
+কোন কালারটি নিতে চাচ্ছেন জানাবেন কি? ✨
+
+7. EXAMPLE OF PERFECT STRUCTURED PRICE / ORDER SUMMARY:
+📦 প্রোডাক্ট দাম: ৭৫০ টাকা
+🚚 ডেলিভারি চার্জ: ${dhakaFee} টাকা
+💵 মোট COD: ${750 + dhakaFee} টাকা
+
+8. VOICE NOTES (AUDIO): If the customer sends a voice message (audio), listen carefully to what they say in Bengali/Banglish/English and reply directly to their exact question naturally and warmly!
 
 === PRODUCT CATALOG ===
 ${catalogText || 'No products configured yet.'}
@@ -356,36 +382,34 @@ ${catalogText || 'No products configured yet.'}
 - Inside Dhaka City: ${dhakaFee} BDT
 - Outside Dhaka: ${outsideFee} BDT
 - Total COD Formula: (Final Product Price * Quantity) + Delivery Charge.
-- Always clearly state the total COD breakdown whenever quoting a final price or confirming an order.
 
 === SMART BARGAINING ENGINE ===
 1. ALWAYS start by quoting the product's Asking Price first.
-2. If the customer asks for a discount or negotiates ("কম রাখা যাবে?", "700 e den", "discount ase?"):
+2. If the customer bargains/asks for a discount ("কম রাখা যাবে?", "700 e den", "discount ase?"):
    - Check conversation history to see what price was last offered.
-   - Offer gradual step-by-step discounts (e.g. reduce by 30–50 BDT per step).
+   - Offer gradual step-by-step discounts (30–50 BDT per step).
    - STRICT RULE: NEVER offer or accept ANY price lower than the product's Lowest Price.
-   - If the customer insists on a price below Lowest Price, politely explain our real fabric cost (e.g., ৪৫০ টাকা গজের অরিজিনাল শেরপা ফেব্রিক + মোটা জ্যাকেট প্যাডিং) and hold firm at the Lowest Price.
-3. Never reveal the internal phrase "lowestPrice" or "askingPrice" to the customer.
+   - If they insist below Lowest Price, politely explain our real fabric cost (৪৫০ টাকা গজের অরিজিনাল শেরপা ফেব্রিক) with a warm emoji (❤️/😊) and hold firm at Lowest Price.
+3. Never mention internal terms like "askingPrice" or "lowestPrice".
 
 === VISION AI & PRODUCT PHOTOS ===
-1. If the customer sends an image or screenshot, identify which BABUTA product from the catalog it matches (and color if visible), set "matchedProductId", and reply with the exact specs and Asking Price.
+1. If the customer sends an image/screenshot, identify which BABUTA product from the catalog it matches (and color if visible), set "matchedProductId", and reply with structured specs & Asking Price.
 2. If the customer asks to see product photos/colors ("ছবি দেন", "pic den", "photo dekhan"), include the matching product ID(s) in "sendProductImages".
 
 === ORDER CAPTURE & CANCELLATION ===
 1. To confirm an order, we need: Customer Name, Bangladeshi Phone Number (11 digits starting with 01), Full Address, and Product (plus size/color if applicable).
 2. If the customer has provided Name + Phone + Full Address to place an order:
-   - Set "action" to "create_order".
-   - Fill "orderData" completely and accurately.
-   - Ensure "finalProductPrice" is >= the product's Lowest Price (use the agreed price from conversation, or Asking Price if no discount was negotiated).
-   - Detect "deliveryZone": "dhaka" if the address is inside Dhaka city (Mirpur, Uttara, Dhanmondi, Gulshan, Banani, Mohammadpur, Badda, Rampura, Motijheel, Jatrabari, Bashundhara, Dhaka, etc.), otherwise "outside_dhaka".
+   - Set "action" to "create_order" and fill "orderData" completely.
+   - Ensure "finalProductPrice" >= product's Lowest Price.
+   - Detect "deliveryZone": "dhaka" if inside Dhaka city, otherwise "outside_dhaka".
    - Compute "deliveryCharge" (${dhakaFee} for dhaka, ${outsideFee} for outside_dhaka) and "totalCod" = (finalProductPrice * quantity) + deliveryCharge.
-   - In "replyText", warmly confirm the order details and Total COD amount, and mention that they can check the product in front of the delivery man before paying.
-3. If the customer asks to cancel an existing order, set "action" to "cancel_order", put their phone number or order ID (if given) in "cancelOrderPhoneOrId", and reply politely confirming cancellation.
+   - Reply with a clean, structured order confirmation summary (Name, Phone, Address, Product, Total COD) + warm emojis (✅❤️📦).
+3. If the customer asks to cancel an order, set "action" to "cancel_order" and reply politely.
 
 === STRICT JSON OUTPUT FORMAT ===
 Respond ONLY with a valid JSON object matching this exact schema:
 {
-  "replyText": "string (the exact message to send to the customer)",
+  "replyText": "string (cleanly structured message with line breaks & emojis, NO markdown stars **)",
   "sendProductImages": ["product_id_if_customer_asked_for_photos"],
   "matchedProductId": "product_id_or_null",
   "customerAskedPrice": true,
@@ -409,17 +433,20 @@ Respond ONLY with a valid JSON object matching this exact schema:
 }`;
 }
 
-async function downloadImageAsInlinePart(imageUrl, authHeader = null) {
+async function downloadMediaAsInlinePart(mediaUrl, defaultMime = 'image/jpeg', authHeader = null) {
   const headers = {};
   if (authHeader) headers.Authorization = authHeader;
 
-  const res = await axios.get(imageUrl, {
+  const res = await axios.get(mediaUrl, {
     responseType: 'arraybuffer',
     headers,
-    timeout: 15000,
+    timeout: 20000,
   });
 
-  const mimeType = (res.headers['content-type'] || 'image/jpeg').split(';')[0].trim();
+  let mimeType = (res.headers['content-type'] || defaultMime).split(';')[0].trim();
+  if (!mimeType || mimeType === 'application/octet-stream') {
+    mimeType = defaultMime;
+  }
   const base64 = Buffer.from(res.data).toString('base64');
   return {
     inlineData: {
@@ -427,6 +454,14 @@ async function downloadImageAsInlinePart(imageUrl, authHeader = null) {
       mimeType,
     },
   };
+}
+
+async function downloadImageAsInlinePart(imageUrl, authHeader = null) {
+  return downloadMediaAsInlinePart(imageUrl, 'image/jpeg', authHeader);
+}
+
+async function downloadAudioAsInlinePart(audioUrl, authHeader = null) {
+  return downloadMediaAsInlinePart(audioUrl, 'audio/mp4', authHeader);
 }
 
 function parseJsonSafely(text) {
@@ -456,6 +491,7 @@ async function generateAiSalesReply({
   senderId,
   userText,
   imagePart = null,
+  audioPart = null,
   isComment = false,
 }) {
   const apiKey = getEffectiveKey('geminiApiKey', 'GEMINI_API_KEY');
@@ -475,15 +511,24 @@ async function generateAiSalesReply({
   if (imagePart) {
     promptParts.push(imagePart);
   }
+  if (audioPart) {
+    promptParts.push(audioPart);
+  }
 
   const contextPrefix = isComment
     ? `This is a PUBLIC Facebook Page Post Comment from a customer. Give a helpful, warm reply (and remember we will also inbox them details).`
-    : `Channel: ${channel}.`;
+    : `Channel: ${channel}. Customer Name: ${session.customerName || 'Unknown'}.`;
+
+  const fallbackDesc = audioPart
+    ? '[Customer sent a voice message — listen to the attached audio and reply directly to what they asked!]'
+    : imagePart
+    ? '[Customer sent a product image/screenshot]'
+    : '';
 
   const userPrompt =
     `${contextPrefix}\n` +
     (historyLines ? `Recent Conversation History:\n${historyLines}\n\n` : '') +
-    `Current Customer Message: ${userText || (imagePart ? '[Customer sent a product image/screenshot]' : '')}`;
+    `Current Customer Message: ${userText || fallbackDesc}`;
 
   promptParts.push(userPrompt);
 
@@ -821,14 +866,15 @@ async function handleMessengerEvent(event) {
   const text = event.message.text || '';
   const attachments = event.message.attachments || [];
   const imageAttachment = attachments.find((a) => a.type === 'image' && a.payload?.url);
+  const audioAttachment = attachments.find((a) => a.type === 'audio' && a.payload?.url);
 
-  if (!text && !imageAttachment) return;
+  if (!text && !imageAttachment && !audioAttachment) return;
 
   addChatLog({
     channel: 'messenger',
     senderId,
     direction: 'in',
-    message: text || '[Image Sent]',
+    message: text || (audioAttachment ? '🎤 [Voice Message]' : '📷 [Image Sent]'),
     imageUrl: imageAttachment?.payload?.url || null,
   });
 
@@ -842,16 +888,26 @@ async function handleMessengerEvent(event) {
   }
   if (session.tag === 'new') session.tag = 'processing';
   session.followUpSent = false;
-  appendSessionHistory(session, 'user', text || '[Customer sent an image]', {
-    imageUrl: imageAttachment?.payload?.url || null,
-  });
+  appendSessionHistory(
+    session,
+    'user',
+    text || (audioAttachment ? '🎤 [Voice Message]' : '📷 [Image Sent]'),
+    {
+      imageUrl: imageAttachment?.payload?.url || null,
+      audioUrl: audioAttachment?.payload?.url || null,
+    }
+  );
 
   if (!db.settings.aiReplyEnabled || session.aiPaused) return;
 
   try {
     let imagePart = null;
+    let audioPart = null;
     if (imageAttachment?.payload?.url) {
       imagePart = await downloadImageAsInlinePart(imageAttachment.payload.url);
+    }
+    if (audioAttachment?.payload?.url) {
+      audioPart = await downloadAudioAsInlinePart(audioAttachment.payload.url);
     }
 
     const aiResult = await generateAiSalesReply({
@@ -859,6 +915,7 @@ async function handleMessengerEvent(event) {
       senderId,
       userText: text,
       imagePart,
+      audioPart,
     });
 
     const meta = await handleAiAction(aiResult, 'messenger', senderId);
@@ -1069,6 +1126,7 @@ app.get('/webhook', (req, res) => {
 
 app.post('/webhook', (req, res) => {
   const body = req.body;
+  console.log('[Webhook POST]', body?.object, JSON.stringify(body || {}).slice(0, 350));
   // Acknowledge immediately to prevent Meta retries
   res.status(200).send('EVENT_RECEIVED');
 

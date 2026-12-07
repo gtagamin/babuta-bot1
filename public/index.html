@@ -202,7 +202,7 @@
                 </div>
               </div>
 
-              <input id="inboxSearch" oninput="renderInboxList()" type="text" placeholder="Search customer or message..." class="w-full bg-zinc-50 dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-lg px-3 py-1.5 text-xs text-zinc-900 dark:text-zinc-100 placeholder-zinc-400 focus:outline-none focus:border-zinc-400" />
+              <input id="inboxSearch" name="conv_filter_query" autocomplete="new-password" oninput="renderInboxList()" type="search" placeholder="Search customer or message..." class="w-full bg-zinc-50 dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-lg px-3 py-1.5 text-xs text-zinc-900 dark:text-zinc-100 placeholder-zinc-400 focus:outline-none focus:border-zinc-400" />
 
               <!-- CRM Filter Pills -->
               <div class="flex items-center gap-1 overflow-x-auto pb-0.5">
@@ -811,6 +811,8 @@
                   : 'bg-zinc-900 dark:bg-zinc-100 text-white dark:text-zinc-900 rounded-tr-sm'
               }">${escapeHtml(m.text)}${
                 m.imageUrl ? `<img src="${escapeHtml(m.imageUrl)}" class="mt-2 max-h-52 rounded-lg border border-black/10" />` : ''
+              }${
+                m.audioUrl ? `<audio controls src="${escapeHtml(m.audioUrl)}" class="mt-2 w-56 h-8"></audio>` : ''
               }</div>
             </div>
           `;
@@ -1285,6 +1287,10 @@
 
     switchTab('inbox');
     setInboxFilter('all');
+    setTimeout(() => {
+      const s = document.getElementById('inboxSearch');
+      if (s && s.value === 'babuta_secret_2026') { s.value = ''; renderInboxList(); }
+    }, 600);
     loadState();
     setInterval(() => loadState(true), 5000);
   </script>
