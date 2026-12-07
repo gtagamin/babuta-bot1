@@ -137,32 +137,39 @@ function addChatLog(entry) {
   return log;
 }
 
-function getOrCreateSession(channel, senderId) {
+function getOrCreateSession(channel, senderId, customerName = '') {
   const key = `${channel}:${senderId}`;
   if (!db.sessions[key]) {
     db.sessions[key] = {
+      key,
       channel,
       senderId,
+      customerName: customerName || '',
+      aiPaused: false,
       history: [],
       lastInteractionAt: Date.now(),
       customerAskedPrice: false,
       hasConfirmedOrder: false,
       followUpSent: false,
     };
+  } else if (customerName && !db.sessions[key].customerName) {
+    db.sessions[key].customerName = customerName;
   }
   return db.sessions[key];
 }
 
-function appendSessionHistory(session, role, text) {
+function appendSessionHistory(session, role, text, extra = {}) {
   session.history.push({
     role,
     text: String(text || '').slice(0, 1200),
-    timestamp: new Date().toISOString(),
+    timestamp: extra.timestamp || new Date().toISOString(),
+    imageUrl: extra.imageUrl || null,
+    senderType: extra.senderType || (role === 'user' ? 'customer' : 'ai'),
   });
-  if (session.history.length > 14) {
-    session.history = session.history.slice(-14);
+  if (session.history.length > 40) {
+    session.history = session.history.slice(-40);
   }
-  session.lastInteractionAt = Date.now();
+  session.lastInteractionAt = extra.timestamp ? new Date(extra.timestamp).getTime() : Date.now();
   saveData();
 }
 
@@ -723,7 +730,6 @@ function getProductImagesToSend(productIds) {
 // ============================================================================
 
 async function handleMessengerEvent(event) {
-  if (!db.settings.aiReplyEnabled) return;
   const senderId = event.sender?.id;
   if (!senderId || !event.message || event.message.is_echo) return;
 
@@ -743,7 +749,11 @@ async function handleMessengerEvent(event) {
 
   const session = getOrCreateSession('messenger', senderId);
   session.followUpSent = false;
-  appendSessionHistory(session, 'user', text || '[Customer sent an image]');
+  appendSessionHistory(session, 'user', text || '[Customer sent an image]', {
+    imageUrl: imageAttachment?.payload?.url || null,
+  });
+
+  if (!db.settings.aiReplyEnabled || session.aiPaused) return;
 
   try {
     let imagePart = null;
@@ -1088,19 +1098,153 @@ app.get('/api/state', (req, res) => {
     .reduce((sum, o) => sum + (Number(o.totalCod) || 0), 0);
   const sentToSteadfast = db.orders.filter((o) => Boolean(o.steadfastConsignmentId)).length;
 
+  const conversations = Object.entries(db.sessions)
+    .map(([key, s]) => {
+      const lastMsg = s.history && s.history.length ? s.history[s.history.length - 1] : null;
+      return {
+        key,
+        channel: s.channel || 'messenger',
+        senderId: s.senderId,
+        customerName: s.customerName || (s.senderId === 'dashboard-tester' ? 'Test Customer' : `Customer ${String(s.senderId).slice(-5)}`),
+        aiPaused: Boolean(s.aiPaused),
+        hasConfirmedOrder: Boolean(s.hasConfirmedOrder),
+        lastInteractionAt: s.lastInteractionAt || 0,
+        lastMessage: lastMsg ? lastMsg.text : '',
+        messageCount: (s.history || []).length,
+        history: s.history || [],
+      };
+    })
+    .sort((a, b) => (b.lastInteractionAt || 0) - (a.lastInteractionAt || 0));
+
   res.json({
     settings: db.settings,
     products: db.products,
     orders: db.orders,
     chatLogs: db.chatLogs,
+    conversations,
     stats: {
       totalOrders,
       confirmedCod,
       sentToSteadfast,
-      totalChats: db.chatLogs.length,
+      totalChats: conversations.length,
       activeProducts: db.products.length,
     },
   });
+});
+
+// Human manual reply from Live Inbox
+app.post('/api/inbox/reply', async (req, res) => {
+  const { key, message } = req.body || {};
+  if (!key || !message) {
+    return res.status(400).json({ success: false, error: 'Conversation key and message are required.' });
+  }
+  const session = db.sessions[key];
+  if (!session) {
+    return res.status(404).json({ success: false, error: 'Conversation not found.' });
+  }
+
+  let delivered = false;
+  let deliveryError = null;
+
+  try {
+    if (session.senderId && !String(session.senderId).startsWith('dashboard-') && !String(session.senderId).startsWith('live-test')) {
+      if (session.channel === 'messenger') {
+        await sendMessengerText(session.senderId, message);
+        delivered = true;
+      } else if (session.channel === 'instagram') {
+        await sendInstagramMessage(session.senderId, message);
+        delivered = true;
+      } else if (session.channel === 'whatsapp') {
+        await sendWhatsAppMessage(session.senderId, message);
+        delivered = true;
+      }
+    }
+  } catch (err) {
+    deliveryError = err.response?.data?.error?.message || err.message;
+  }
+
+  appendSessionHistory(session, 'model', message, { senderType: 'human' });
+  addChatLog({
+    channel: session.channel,
+    senderId: session.senderId,
+    senderName: session.customerName || session.senderId,
+    direction: 'out',
+    message,
+    meta: { senderType: 'human', delivered, deliveryError },
+  });
+
+  res.json({ success: true, delivered, deliveryError });
+});
+
+// Toggle AI Pause / Human Takeover for a specific conversation
+app.post('/api/inbox/toggle-ai', (req, res) => {
+  const { key, aiPaused } = req.body || {};
+  const session = db.sessions[key];
+  if (!session) return res.status(404).json({ success: false, error: 'Conversation not found.' });
+  session.aiPaused = Boolean(aiPaused);
+  saveData();
+  res.json({ success: true, aiPaused: session.aiPaused });
+});
+
+// Sync real Facebook Page Inbox conversations via Graph API
+app.post('/api/sync-facebook', async (req, res) => {
+  const token = getEffectiveKey('fbPageToken', 'FB_PAGE_TOKEN');
+  if (!token) {
+    return res.status(400).json({ success: false, error: 'Facebook Page Access Token is missing.' });
+  }
+  try {
+    const meRes = await axios.get(`https://graph.facebook.com/${GRAPH_API_VERSION}/me`, {
+      params: { fields: 'id,name', access_token: token },
+      timeout: 12000,
+    });
+    const pageId = meRes.data?.id;
+    const pageName = meRes.data?.name || 'BABUTA Page';
+
+    const convRes = await axios.get(`https://graph.facebook.com/${GRAPH_API_VERSION}/me/conversations`, {
+      params: {
+        fields: 'id,updated_time,participants,messages.limit(15){id,message,from,created_time}',
+        limit: 15,
+        access_token: token,
+      },
+      timeout: 15000,
+    });
+
+    const items = convRes.data?.data || [];
+    let syncedCount = 0;
+
+    for (const conv of items) {
+      const participants = conv.participants?.data || [];
+      const customer = participants.find((p) => p.id !== pageId) || participants[0];
+      if (!customer?.id) continue;
+
+      const session = getOrCreateSession('messenger', customer.id, customer.name || 'FB Customer');
+      if (customer.name) session.customerName = customer.name;
+
+      const msgs = (conv.messages?.data || []).slice().reverse();
+      if (msgs.length > 0) {
+        session.history = msgs
+          .filter((m) => m.message)
+          .map((m) => {
+            const isPage = m.from?.id === pageId;
+            return {
+              role: isPage ? 'model' : 'user',
+              text: m.message,
+              timestamp: m.created_time || new Date().toISOString(),
+              senderType: isPage ? 'ai' : 'customer',
+            };
+          });
+        const lastTs = msgs[msgs.length - 1]?.created_time;
+        session.lastInteractionAt = lastTs ? new Date(lastTs).getTime() : Date.now();
+        syncedCount++;
+      }
+    }
+
+    saveData();
+    res.json({ success: true, pageName, syncedCount });
+  } catch (err) {
+    const fbErr = err.response?.data?.error?.message || err.message;
+    res.status(400).json({ success: false, error: fbErr });
+  }
 });
 
 app.post('/api/settings', (req, res) => {
