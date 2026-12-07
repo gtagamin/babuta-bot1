@@ -49,6 +49,7 @@ function getDefaultData() {
       vapiPhoneNumberId: process.env.VAPI_PHONE_NUMBER_ID || '',
     },
     callLogs: [],
+    notifications: [],
     trainingRules: [
       {
         id: 'train-delivery-time',
@@ -109,6 +110,7 @@ function loadData() {
       products: Array.isArray(parsed.products) ? parsed.products : defaults.products,
       orders: Array.isArray(parsed.orders) ? parsed.orders : [],
       callLogs: Array.isArray(parsed.callLogs) ? parsed.callLogs : [],
+      notifications: Array.isArray(parsed.notifications) ? parsed.notifications : [],
       chatLogs: Array.isArray(parsed.chatLogs) ? parsed.chatLogs : [],
       sessions: parsed.sessions && typeof parsed.sessions === 'object' ? parsed.sessions : {},
     };
@@ -1202,6 +1204,47 @@ Respond ONLY with valid JSON:
   );
 }
 
+function buildAiCallLink(customerName = '', psid = '') {
+  const base = (db.settings.publicBaseUrl || process.env.RENDER_EXTERNAL_URL || `http://localhost:${PORT}`).replace(/\/+$/, '');
+  const qs = new URLSearchParams();
+  if (customerName) qs.set('name', customerName);
+  if (psid) qs.set('psid', psid);
+  return `${base}/call${qs.toString() ? '?' + qs.toString() : ''}`;
+}
+
+function buildMissedCallMessage(customerName = '', psid = '') {
+  const link = buildAiCallLink(customerName, psid);
+  return (
+    `আসসালামু আলাইকুম${customerName ? ' ' + customerName : ''} ❤️\n\n` +
+    `দুঃখিত, এই মুহূর্তে আমাদের সবাই ব্যস্ত থাকায় কলটি রিসিভ করা যায়নি!\n\n` +
+    `📞 এখনই আমাদের BABUTA AI অ্যাসিস্ট্যান্টের সাথে সরাসরি বাংলায় কথা বলতে নিচের লিংকে ক্লিক করুন:\n` +
+    `👉 ${link}\n\n` +
+    `আর যদি কল করতে না চান, তাহলে এখানেই আপনার মেসেজটি লিখে রাখুন — আমরা যত দ্রুত সম্ভব আপনার সাথে যোগাযোগ করবো ইনশাআল্লাহ ✨`
+  );
+}
+
+async function generatePostCallSummary(call) {
+  const apiKey = getEffectiveKey('geminiApiKey', 'GEMINI_API_KEY');
+  if (!apiKey || !call.transcript || call.transcript.length === 0) {
+    return 'কাস্টমার কল করেছিলেন, তবে কোনো পূর্ণ কথোপকথন রেকর্ড হয়নি।';
+  }
+  try {
+    const ai = new GoogleGenAI({ apiKey });
+    const lines = call.transcript
+      .map((t) => `${t.speaker === 'customer' ? 'Customer' : 'BABUTA AI'}: ${t.text}`)
+      .join('\n');
+    const res = await ai.models.generateContent({
+      model: GEMINI_MODEL,
+      contents: [
+        `Summarize this Bangladeshi customer voice call for the shop owner in 2-4 crisp Bengali bullet points (product interest, price discussed, order status / customer phone & address if given, and whether owner needs to follow up):\n\n${lines}`,
+      ],
+    });
+    return (res.text || '').replace(/\*\*/g, '').trim();
+  } catch {
+    return `কাস্টমার (${call.callerName}) মোট ${call.transcript.length}টি লাইনে কথা বলেছেন।`;
+  }
+}
+
 async function handleMessengerCallWebhook(event) {
   const senderId = event.sender?.id || 'fb-caller';
   const callEvent = event.call || event.calls || event.call_permission_reply;
@@ -1218,30 +1261,42 @@ async function handleMessengerCallWebhook(event) {
   }
 
   const profile = await fetchFacebookProfile(senderId);
+  const callerName = profile?.name || `Messenger Caller ${String(senderId).slice(-4)}`;
+
+  // Auto-send polite busy message + direct AI Voice Call link to customer in Messenger!
+  try {
+    const msg = buildMissedCallMessage(callerName, senderId);
+    await sendMessengerText(senderId, msg);
+    const session = getOrCreateSession('messenger', senderId, callerName, profile?.profilePic || '');
+    appendSessionHistory(session, 'model', msg, { senderType: 'ai' });
+    addChatLog({
+      channel: 'messenger',
+      senderId,
+      senderName: callerName,
+      direction: 'out',
+      message: msg,
+      meta: { type: 'missed_call_auto_link' },
+    });
+  } catch (e) {
+    console.error('[Missed Call Auto-Link Error]:', e.message);
+  }
+
   const callObj = {
     id: `CALL-${crypto.randomInt(1000, 9999)}`,
     channel: 'messenger',
     direction: 'inbound',
     callerId: senderId,
-    callerName: profile?.name || `Messenger Caller ${String(senderId).slice(-4)}`,
+    callerName,
     phone: '',
-    status: db.settings.autoAnswerCalls ? 'active' : 'ringing',
+    status: 'ringing',
     startedAt: new Date().toISOString(),
-    answeredAt: db.settings.autoAnswerCalls ? new Date().toISOString() : null,
+    answeredAt: null,
     endedAt: null,
     orderId: null,
     orderSummary: '',
+    summary: '',
     transcript: [],
   };
-
-  if (db.settings.autoAnswerCalls) {
-    callObj.transcript.push({
-      speaker: 'ai',
-      text: 'আসসালামু আলাইকুম, বাবুটা-তে কল করার জন্য ধন্যবাদ। আমি বাবুটা এআই অ্যাসিস্ট্যান্ট বলছি, কীভাবে সাহায্য করতে পারি?',
-      translation: 'Assalamu Alaikum, thanks for calling BABUTA. How can I help you?',
-      timestamp: new Date().toISOString(),
-    });
-  }
 
   if (!Array.isArray(db.callLogs)) db.callLogs = [];
   db.callLogs.unshift(callObj);
@@ -1422,6 +1477,7 @@ app.get('/api/state', (req, res) => {
     products: db.products,
     orders: db.orders,
     callLogs: db.callLogs || [],
+    notifications: db.notifications || [],
     chatLogs: db.chatLogs,
     conversations,
     stats: {
@@ -1544,6 +1600,41 @@ app.post('/api/inbox/reply', async (req, res) => {
   });
 
   res.json({ success: true, delivered, deliveryError });
+});
+
+// 1-Click Send AI Call Link (Busy / Missed Call message) to any customer in Inbox
+app.post('/api/inbox/send-call-link', async (req, res) => {
+  const { key } = req.body || {};
+  const session = db.sessions[key];
+  if (!session) return res.status(404).json({ success: false, error: 'Conversation not found' });
+
+  const msg = buildMissedCallMessage(session.customerName || '', session.senderId);
+  let delivered = false;
+  try {
+    if (session.channel === 'messenger' && !String(session.senderId).startsWith('dashboard-') && !String(session.senderId).startsWith('live-test')) {
+      await sendMessengerText(session.senderId, msg);
+      delivered = true;
+    } else if (session.channel === 'whatsapp') {
+      await sendWhatsAppMessage(session.senderId, msg);
+      delivered = true;
+    } else if (session.channel === 'instagram') {
+      await sendInstagramMessage(session.senderId, msg);
+      delivered = true;
+    }
+  } catch (err) {
+    return res.status(400).json({ success: false, error: err.response?.data?.error?.message || err.message });
+  }
+
+  appendSessionHistory(session, 'model', msg, { senderType: 'ai' });
+  addChatLog({
+    channel: session.channel,
+    senderId: session.senderId,
+    senderName: session.customerName || session.senderId,
+    direction: 'out',
+    message: msg,
+    meta: { type: 'ai_call_link', delivered },
+  });
+  res.json({ success: true, delivered, message: msg });
 });
 
 // Toggle AI Pause / Human Takeover for a specific conversation
@@ -1880,13 +1971,33 @@ app.post('/api/calls/:id/decline', (req, res) => {
   res.json({ success: true, call });
 });
 
-app.post('/api/calls/:id/end', (req, res) => {
+app.post('/api/calls/:id/end', async (req, res) => {
   const call = (db.callLogs || []).find((c) => c.id === req.params.id);
   if (!call) return res.status(404).json({ success: false, error: 'Call not found' });
   call.status = 'completed';
   call.endedAt = new Date().toISOString();
+  call.summary = await generatePostCallSummary(call);
+
+  if (!Array.isArray(db.notifications)) db.notifications = [];
+  db.notifications.unshift({
+    id: `notif-${Date.now()}`,
+    type: 'call_summary',
+    callId: call.id,
+    title: `📞 AI কল শেষ হয়েছে — ${call.callerName}`,
+    summary: call.summary,
+    timestamp: new Date().toISOString(),
+    read: false,
+  });
+  if (db.notifications.length > 30) db.notifications = db.notifications.slice(0, 30);
+
   saveData();
   res.json({ success: true, call });
+});
+
+app.post('/api/notifications/clear', (req, res) => {
+  (db.notifications || []).forEach((n) => (n.read = true));
+  saveData();
+  res.json({ success: true });
 });
 
 app.post('/api/calls/:id/turn', async (req, res) => {
@@ -2089,6 +2200,11 @@ app.post('/api/tts', async (req, res) => {
   } catch (err) {
     res.status(500).json({ error: err.message });
   }
+});
+
+// Public Customer AI Voice Call Page
+app.get('/call', (req, res) => {
+  res.sendFile(path.join(__dirname, 'public', 'call.html'));
 });
 
 // Fallback to SPA

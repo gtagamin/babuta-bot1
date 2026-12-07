@@ -193,6 +193,19 @@
         </div>
       </div>
 
+      <!-- Post-Call AI Summary Notification Banner -->
+      <div id="callSummaryNotifBanner" class="hidden bg-white dark:bg-[#141417] border border-zinc-200 dark:border-zinc-800 rounded-2xl p-4 shadow-sm space-y-2">
+        <div class="flex items-start justify-between gap-3">
+          <div>
+            <div id="notifTitle" class="text-xs font-bold text-zinc-900 dark:text-white">📞 AI কল সামারি</div>
+            <p id="notifSummary" class="text-xs text-zinc-600 dark:text-zinc-300 mt-1 whitespace-pre-wrap leading-relaxed"></p>
+          </div>
+          <button onclick="dismissNotifications()" class="px-2.5 py-1 rounded-lg border border-zinc-200 dark:border-zinc-700 text-[11px] font-medium hover:bg-zinc-50 dark:hover:bg-zinc-800 shrink-0">
+            Mark Read
+          </button>
+        </div>
+      </div>
+
       <!-- KPI Strip -->
       <section class="grid grid-cols-2 lg:grid-cols-4 gap-3.5">
         <div class="bg-white dark:bg-[#111113] border border-zinc-200/80 dark:border-zinc-800/80 rounded-xl p-4 shadow-[0_1px_2px_rgba(0,0,0,0.03)]">
@@ -263,6 +276,11 @@
               </div>
 
               <div id="activeChatControls" class="hidden flex-wrap items-center gap-2">
+                <!-- 1-Click Send AI Call Link (for missed/cut Messenger calls) -->
+                <button onclick="sendAiCallLinkToCustomer()" title="Send busy message + AI Call link to this customer" class="px-2.5 py-1.5 rounded-lg bg-zinc-900 hover:bg-zinc-800 dark:bg-white dark:text-zinc-900 text-white text-xs font-medium transition">
+                  📞 Send Call Link
+                </button>
+
                 <!-- Pin Customer -->
                 <button id="btnPinConv" onclick="togglePinConversation()" title="Pin customer to top" class="px-2.5 py-1.5 rounded-lg border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 hover:bg-zinc-50 dark:hover:bg-zinc-800 text-xs font-medium text-zinc-700 dark:text-zinc-200 transition">
                   Pin
@@ -1005,6 +1023,17 @@
       const box = document.getElementById('callTranscriptBox');
       const actions = document.getElementById('activeCallActions');
 
+      // Render latest unread call summary notification
+      const unreadNotif = (appState.notifications || []).find((n) => !n.read);
+      const notifBanner = document.getElementById('callSummaryNotifBanner');
+      if (unreadNotif && notifBanner) {
+        notifBanner.classList.remove('hidden');
+        document.getElementById('notifTitle').textContent = unreadNotif.title;
+        document.getElementById('notifSummary').textContent = unreadNotif.summary;
+      } else if (notifBanner) {
+        notifBanner.classList.add('hidden');
+      }
+
       if (!activeCall) {
         actions.classList.add('hidden');
         return;
@@ -1035,7 +1064,14 @@
         return;
       }
 
-      box.innerHTML = activeCall.transcript
+      const summaryHtml = activeCall.summary
+        ? `<div class="mb-4 p-3.5 rounded-xl bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 space-y-1">
+             <div class="text-[11px] font-bold uppercase tracking-wider text-zinc-500">AI Call Summary</div>
+             <div class="text-xs text-zinc-700 dark:text-zinc-200 whitespace-pre-wrap leading-relaxed">${escapeHtml(activeCall.summary)}</div>
+           </div>`
+        : '';
+
+      box.innerHTML = summaryHtml + activeCall.transcript
         .map((t) => {
           const isCust = t.speaker === 'customer';
           return `
@@ -1329,6 +1365,29 @@
         .join('');
 
       msgsEl.scrollTop = msgsEl.scrollHeight;
+    }
+
+    async function dismissNotifications() {
+      await fetch('/api/notifications/clear', { method: 'POST' });
+      loadState(true);
+    }
+
+    async function sendAiCallLinkToCustomer() {
+      const conv = (appState.conversations || []).find((c) => c.key === selectedConvKey);
+      if (!conv) return;
+      try {
+        const res = await fetch('/api/inbox/send-call-link', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ key: conv.key }),
+        });
+        const data = await res.json();
+        if (!res.ok || !data.success) throw new Error(data.error || 'Failed to send link');
+        showToast('AI Call link sent to customer in Messenger!');
+        loadState(true);
+      } catch (err) {
+        showToast(err.message, 'error');
+      }
     }
 
     async function togglePinConversation() {

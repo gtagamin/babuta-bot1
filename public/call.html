@@ -1,0 +1,254 @@
+<!DOCTYPE html>
+<html lang="bn">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>BABUTA AI — লাইভ ভয়েস কল</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Hind+Siliguri:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <script src="https://cdn.tailwindcss.com"></script>
+  <style>
+    body { font-family: 'Hind Siliguri', system-ui, sans-serif; }
+  </style>
+</head>
+<body class="bg-[#F8F9FA] text-zinc-900 min-h-screen flex flex-col items-center justify-center p-4">
+
+  <div class="w-full max-w-md bg-white border border-zinc-200 rounded-3xl shadow-sm overflow-hidden flex flex-col min-h-[580px]">
+    <!-- Header -->
+    <div class="px-6 py-5 border-b border-zinc-100 flex items-center justify-between">
+      <div class="flex items-center gap-3">
+        <div class="w-10 h-10 rounded-xl bg-zinc-900 text-white flex items-center justify-center font-bold text-lg">B</div>
+        <div>
+          <h1 class="text-base font-bold text-zinc-900 leading-tight">BABUTA AI অ্যাসিস্ট্যান্ট</h1>
+          <p id="statusLabel" class="text-xs text-zinc-500">কল শুরু করতে নিচের বাটনে চাপুন</p>
+        </div>
+      </div>
+      <span id="liveDot" class="hidden w-2.5 h-2.5 rounded-full bg-emerald-500 animate-pulse"></span>
+    </div>
+
+    <!-- Pre-Call Screen -->
+    <div id="preCallView" class="flex-1 flex flex-col items-center justify-center p-8 text-center space-y-6">
+      <div class="w-20 h-20 rounded-full bg-zinc-100 flex items-center justify-center">
+        <svg class="w-9 h-9 text-zinc-800" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M3 5a2 2 0 012-2h3.28a1 1 0 01.948.684l1.498 4.493a1 1 0 01-.502 1.21l-2.257 1.13a11.042 11.042 0 005.516 5.516l1.13-2.257a1 1 0 011.21-.502l4.493 1.498a1 1 0 01.684.949V19a2 2 0 01-2 2h-1C9.716 21 3 14.284 3 6V5z"/></svg>
+      </div>
+      <div class="space-y-2">
+        <h2 class="text-lg font-bold text-zinc-900">সরাসরি বাংলায় কথা বলুন</h2>
+        <p class="text-sm text-zinc-500 leading-relaxed">
+          এই মুহূর্তে আমাদের টিম ব্যস্ত আছেন। নিচের বাটনে চাপলে আমাদের BABUTA AI অ্যাসিস্ট্যান্ট সাথে সাথে আপনার সাথে বাংলায় কথা বলবে — দাম, সাইজ, কালার জানতে বা অর্ডার করতে পারবেন।
+        </p>
+      </div>
+      <button onclick="startCustomerCall()" class="w-full py-3.5 rounded-2xl bg-zinc-900 hover:bg-zinc-800 text-white font-semibold text-base shadow-sm transition">
+        📞 কল শুরু করুন
+      </button>
+      <p class="text-xs text-zinc-400">
+        চাইলে সরাসরি মেসেঞ্জারেও মেসেজ দিয়ে রাখতে পারেন — আমরা দ্রুত যোগাযোগ করবো।
+      </p>
+    </div>
+
+    <!-- Active Call View -->
+    <div id="activeCallView" class="hidden flex-1 flex flex-col min-h-0">
+      <div id="callMessages" class="flex-1 overflow-y-auto p-5 space-y-3 bg-[#FAFAFA] max-h-[380px]"></div>
+
+      <!-- Bottom Controls -->
+      <div class="p-4 bg-white border-t border-zinc-100 space-y-3">
+        <div class="flex items-center justify-center gap-3">
+          <button id="btnMic" onclick="toggleMic()" class="flex-1 py-3 rounded-xl bg-zinc-100 hover:bg-zinc-200 text-zinc-900 text-sm font-semibold transition">
+            🎤 কথা বলুন
+          </button>
+          <button onclick="endCustomerCall()" class="px-5 py-3 rounded-xl bg-red-600 hover:bg-red-500 text-white text-sm font-semibold transition">
+            কল কাটুন
+          </button>
+        </div>
+
+        <form onsubmit="sendTypedTurn(event)" class="flex gap-2">
+          <input id="typedInput" type="text" placeholder="অথবা এখানে লিখেও পাঠাতে পারেন..." class="flex-1 bg-zinc-50 border border-zinc-200 rounded-xl px-3.5 py-2 text-sm focus:outline-none focus:border-zinc-400" />
+          <button type="submit" class="px-4 py-2 rounded-xl bg-zinc-900 text-white text-xs font-semibold">পাঠান</button>
+        </form>
+      </div>
+    </div>
+
+    <!-- Ended View -->
+    <div id="endedView" class="hidden flex-1 flex flex-col items-center justify-center p-8 text-center space-y-4">
+      <div class="w-14 h-14 rounded-full bg-emerald-50 text-emerald-600 flex items-center justify-center text-2xl">✓</div>
+      <h2 class="text-lg font-bold text-zinc-900">কল শেষ হয়েছে!</h2>
+      <p class="text-sm text-zinc-500">ধন্যবাদ! আপনার কথোপকথনের সামারি আমাদের টিমের কাছে পৌঁছে গেছে। প্রয়োজনে আমরা দ্রুত আপনার সাথে যোগাযোগ করবো।</p>
+      <button onclick="location.reload()" class="px-5 py-2.5 rounded-xl border border-zinc-200 text-sm font-medium hover:bg-zinc-50">আবার কল করুন</button>
+    </div>
+  </div>
+
+  <script>
+    const params = new URLSearchParams(window.location.search);
+    const customerName = params.get('name') || 'BABUTA Customer';
+    const customerPsid = params.get('psid') || '';
+
+    let callId = null;
+    let activeAudio = null;
+    let recognition = null;
+    let callRunning = false;
+
+    function escapeHtml(s) {
+      return String(s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+    }
+
+    function addBubble(speaker, text) {
+      const box = document.getElementById('callMessages');
+      const isCust = speaker === 'customer';
+      const div = document.createElement('div');
+      div.className = 'flex flex-col ' + (isCust ? 'items-end' : 'items-start');
+      div.innerHTML = `
+        <div class="text-[10px] text-zinc-400 mb-1 px-1">${isCust ? 'আপনি' : 'BABUTA AI'}</div>
+        <div class="max-w-[85%] rounded-2xl px-4 py-2.5 text-sm leading-relaxed ${
+          isCust ? 'bg-zinc-900 text-white rounded-tr-sm' : 'bg-white border border-zinc-200 text-zinc-800 rounded-tl-sm'
+        }">${escapeHtml(text)}</div>
+      `;
+      box.appendChild(div);
+      box.scrollTop = box.scrollHeight;
+    }
+
+    async function speakOnPhone(text) {
+      if (!text) {
+        if (callRunning) startMic();
+        return;
+      }
+      document.getElementById('statusLabel').textContent = 'BABUTA AI কথা বলছে...';
+      if (activeAudio) { try { activeAudio.pause(); } catch {} }
+
+      try {
+        const res = await fetch('/api/tts', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ text }),
+        });
+        if (res.ok) {
+          const blob = await res.blob();
+          const url = URL.createObjectURL(blob);
+          const audio = new Audio(url);
+          activeAudio = audio;
+          audio.onended = () => {
+            URL.revokeObjectURL(url);
+            if (callRunning) startMic();
+          };
+          audio.onerror = () => {
+            URL.revokeObjectURL(url);
+            if (callRunning) startMic();
+          };
+          await audio.play();
+          return;
+        }
+      } catch {}
+      if (callRunning) startMic();
+    }
+
+    function startMic() {
+      const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+      const btn = document.getElementById('btnMic');
+      if (!SR || !callRunning) {
+        document.getElementById('statusLabel').textContent = 'নিচে লিখে বা মাইক চেপে কথা বলুন';
+        return;
+      }
+      if (recognition) return;
+      recognition = new SR();
+      recognition.lang = 'bn-BD';
+      recognition.interimResults = false;
+      document.getElementById('statusLabel').textContent = 'শুনছি... বাংলায় বলুন';
+      btn.textContent = '● শুনছি (বলুন)...';
+
+      recognition.onresult = (ev) => {
+        const text = ev.results?.[0]?.[0]?.transcript || '';
+        recognition = null;
+        btn.textContent = '🎤 কথা বলুন';
+        if (text) sendTurn(text);
+      };
+      recognition.onerror = () => {
+        recognition = null;
+        btn.textContent = '🎤 কথা বলুন';
+        document.getElementById('statusLabel').textContent = 'কথা বলতে মাইক বাটনে চাপুন';
+      };
+      recognition.onend = () => {
+        recognition = null;
+        btn.textContent = '🎤 কথা বলুন';
+      };
+      try { recognition.start(); } catch { recognition = null; }
+    }
+
+    function toggleMic() {
+      if (recognition) {
+        try { recognition.stop(); } catch {}
+        recognition = null;
+        document.getElementById('btnMic').textContent = '🎤 কথা বলুন';
+      } else {
+        startMic();
+      }
+    }
+
+    async function startCustomerCall() {
+      document.getElementById('preCallView').classList.add('hidden');
+      document.getElementById('activeCallView').classList.remove('hidden');
+      document.getElementById('liveDot').classList.remove('hidden');
+      document.getElementById('statusLabel').textContent = 'কল কানেক্ট হচ্ছে...';
+
+      const res = await fetch('/api/calls/start', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          callerName: customerName,
+          phone: customerPsid,
+          direction: 'inbound',
+          requirePermission: false,
+        }),
+      });
+      const data = await res.json();
+      if (data.success) {
+        callId = data.call.id;
+        callRunning = true;
+        const greeting = data.call.transcript?.[0]?.text || 'আসসালামু আলাইকুম! বাবুটা থেকে বলছি।';
+        addBubble('ai', greeting);
+        await speakOnPhone(greeting);
+      }
+    }
+
+    async function sendTurn(text) {
+      if (!callId || !text) return;
+      addBubble('customer', text);
+      document.getElementById('statusLabel').textContent = 'BABUTA AI ভাবছে...';
+      try {
+        const res = await fetch(`/api/calls/${callId}/turn`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ text }),
+        });
+        const data = await res.json();
+        if (data.success && data.aiReply?.spokenText) {
+          addBubble('ai', data.aiReply.spokenText);
+          await speakOnPhone(data.aiReply.spokenText);
+        }
+      } catch {
+        document.getElementById('statusLabel').textContent = 'আবার চেষ্টা করুন';
+      }
+    }
+
+    function sendTypedTurn(e) {
+      e.preventDefault();
+      const inp = document.getElementById('typedInput');
+      const val = inp.value.trim();
+      if (!val) return;
+      inp.value = '';
+      sendTurn(val);
+    }
+
+    async function endCustomerCall() {
+      callRunning = false;
+      if (activeAudio) { try { activeAudio.pause(); } catch {} }
+      if (recognition) { try { recognition.stop(); } catch {} }
+      document.getElementById('liveDot').classList.add('hidden');
+      document.getElementById('statusLabel').textContent = 'কল শেষ হয়েছে';
+      if (callId) {
+        await fetch(`/api/calls/${callId}/end`, { method: 'POST' });
+      }
+      document.getElementById('activeCallView').classList.add('hidden');
+      document.getElementById('endedView').classList.remove('hidden');
+    }
+  </script>
+</body>
+</html>
