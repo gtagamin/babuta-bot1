@@ -3,6 +3,8 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="theme-color" content="#ea580c" />
+  <link rel="manifest" href="/manifest.json" />
   <title>BABUTA AI — Omnichannel Commerce OS</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -851,34 +853,35 @@
           </div>
         </div>
 
-        <!-- Brand Protection & Direct Mobile SMS Alerts Card -->
+        <!-- Brand Protection & Instant Mobile Push Alerts Card -->
         <div class="bg-white dark:bg-white/[0.04] border border-zinc-200/80 dark:border-white/10 rounded-2xl p-5 space-y-4">
           <div class="flex flex-wrap items-center justify-between gap-2">
             <div>
-              <h3 class="font-display text-sm font-bold">🚨 Direct Mobile SMS &amp; Brand Protection Alerts</h3>
-              <p class="text-xs text-zinc-500 dark:text-white/50 mt-0.5">কাস্টমার বাজে কথা বললে, নেগেটিভ কমেন্ট করলে বা নতুন অর্ডার এলে সরাসরি আপনার মোবাইলে SMS যাবে (BulkSMSBD — bKash-এ রিচার্জ করা যায়, কার্ড লাগে না)।</p>
+              <h3 class="font-display text-sm font-bold">🔔 Instant Mobile Push Alerts (No SIM SMS • 100% Free)</h3>
+              <p class="text-xs text-zinc-500 dark:text-white/50 mt-0.5">ফোনে ফ্রি <strong>ntfy</strong> অ্যাপ ইনস্টল করে নিচের Topic নামটা সাবস্ক্রাইব করলেই — বাজে মেসেজ, নেগেটিভ কমেন্ট বা নতুন অর্ডার এলে ফোনের লক স্ক্রিনে সাথে সাথে কাস্টম নোটিফিকেশন বাজবে!</p>
             </div>
             <label class="inline-flex items-center gap-2 text-xs font-semibold cursor-pointer select-none">
               <input id="setAutoHideNeg" type="checkbox" checked class="rounded accent-accent-500 w-4 h-4" />
               <span>Auto-Hide Negative FB Comments</span>
             </label>
           </div>
-          <div class="grid grid-cols-1 md:grid-cols-4 gap-3">
-            <div>
-              <label class="block text-xs text-zinc-500 dark:text-white/55 mb-1">Your Mobile Number (SMS)</label>
-              <input id="setOwnerPhone" type="text" placeholder="017XXXXXXXX" class="w-full bg-zinc-50 dark:bg-white/[0.05] border border-zinc-200 dark:border-white/10 rounded-xl px-3 py-2 text-xs font-mono" />
+          <div class="grid grid-cols-1 md:grid-cols-12 gap-3">
+            <div class="md:col-span-5">
+              <label class="block text-xs text-accent-500 font-semibold mb-1">Your Private Push Topic (ntfy App)</label>
+              <div class="flex gap-2">
+                <input id="setNtfyTopic" type="text" placeholder="babuta-admin-alerts-2026" class="w-full bg-zinc-50 dark:bg-white/[0.05] border border-accent-500/40 rounded-xl px-3 py-2 text-xs font-mono" />
+                <button onclick="copyText('setNtfyTopic')" class="px-3 py-2 rounded-xl border border-zinc-200 dark:border-white/15 text-xs font-semibold">Copy</button>
+              </div>
             </div>
-            <div>
-              <label class="block text-xs text-zinc-500 dark:text-white/55 mb-1">BulkSMSBD API Key</label>
-              <input id="setSmsApiKey" type="password" autocomplete="off" placeholder="From bulksmsbd.net" class="w-full bg-zinc-50 dark:bg-white/[0.05] border border-zinc-200 dark:border-white/10 rounded-xl px-3 py-2 text-xs font-mono" />
+            <div class="md:col-span-4">
+              <label class="block text-xs text-zinc-500 dark:text-white/55 mb-1">Optional SIM SMS Phone (Leave empty to skip SMS)</label>
+              <input id="setOwnerPhone" type="text" placeholder="Optional" class="w-full bg-zinc-50 dark:bg-white/[0.05] border border-zinc-200 dark:border-white/10 rounded-xl px-3 py-2 text-xs font-mono" />
+              <input id="setSmsApiKey" type="hidden" />
+              <input id="setSmsSenderId" type="hidden" />
             </div>
-            <div>
-              <label class="block text-xs text-zinc-500 dark:text-white/55 mb-1">SMS Sender ID</label>
-              <input id="setSmsSenderId" type="text" placeholder="8809617613541" class="w-full bg-zinc-50 dark:bg-white/[0.05] border border-zinc-200 dark:border-white/10 rounded-xl px-3 py-2 text-xs font-mono" />
-            </div>
-            <div class="flex items-end gap-2">
-              <button onclick="testOwnerAlert(this)" class="w-full py-2 rounded-xl border border-accent-500/40 text-accent-500 hover:bg-accent-500/10 text-xs font-semibold transition">
-                📲 Send Test Alert
+            <div class="md:col-span-3 flex items-end">
+              <button onclick="testOwnerAlert(this)" class="w-full py-2 rounded-xl bg-accent-500 hover:bg-accent-600 text-white text-xs font-semibold transition">
+                🔔 Send Test Push Now
               </button>
             </div>
           </div>
@@ -1067,6 +1070,7 @@
         document.getElementById('setOutsideFee').value = s.outsideDhakaDeliveryCharge ?? 130;
         document.getElementById('setFollowUpMins').value = s.followUpMinutes ?? 30;
         if (document.getElementById('setAutoHideNeg')) document.getElementById('setAutoHideNeg').checked = s.autoHideNegativeComments !== false;
+        if (document.getElementById('setNtfyTopic')) document.getElementById('setNtfyTopic').value = s.ntfyTopic || 'babuta-admin-alerts-2026';
         if (document.getElementById('setOwnerPhone')) document.getElementById('setOwnerPhone').value = s.ownerAlertPhone || '';
         if (document.getElementById('setSmsApiKey')) document.getElementById('setSmsApiKey').value = s.smsApiKey || '';
         if (document.getElementById('setSmsSenderId')) document.getElementById('setSmsSenderId').value = s.smsSenderId || '8809617613541';
@@ -2066,6 +2070,7 @@
         outsideDhakaDeliveryCharge: Number(document.getElementById('setOutsideFee').value) || 130,
         followUpMinutes: Number(document.getElementById('setFollowUpMins').value) || 30,
         autoHideNegativeComments: Boolean(document.getElementById('setAutoHideNeg')?.checked),
+        ntfyTopic: document.getElementById('setNtfyTopic')?.value || '',
         ownerAlertPhone: document.getElementById('setOwnerPhone')?.value || '',
         smsApiKey: document.getElementById('setSmsApiKey')?.value || '',
         smsSenderId: document.getElementById('setSmsSenderId')?.value || '8809617613541',

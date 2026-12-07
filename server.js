@@ -49,6 +49,7 @@ function getDefaultData() {
       customInstructions: '',
       autoAnswerCalls: false,
       autoHideNegativeComments: true,
+      ntfyTopic: process.env.NTFY_TOPIC || 'babuta-admin-alerts-2026',
       ownerAlertPhone: process.env.OWNER_ALERT_PHONE || '',
       smsApiKey: process.env.SMS_API_KEY || '',
       smsSenderId: process.env.SMS_SENDER_ID || '8809617613541',
@@ -336,7 +337,30 @@ async function sendOwnerMobileAlert({ title, body, category = 'alert' }) {
   if (db.notifications.length > 40) db.notifications = db.notifications.slice(0, 40);
   saveData();
 
-  // 2. Direct Mobile SIM SMS via Bangladeshi BulkSMSBD API (if configured)
+  // 2. Instant Native Mobile Push Notification via ntfy.sh (100% Free, No SIM SMS, Lock-Screen Sound!)
+  const ntfyTopic = (db.settings.ntfyTopic || process.env.NTFY_TOPIC || '').trim();
+  let pushSent = false;
+  if (ntfyTopic) {
+    try {
+      const priority = category.includes('negative') ? 'high' : 'default';
+      const tags = category === 'order' ? 'shopping_bags,tada' : category.includes('negative') ? 'rotating_light,warning' : 'bell';
+      await axios.post(`https://ntfy.sh/${encodeURIComponent(ntfyTopic)}`, body, {
+        headers: {
+          Title: title.replace(/[^\x20-\x7E]/g, '').trim() || 'BABUTA AI Alert',
+          Priority: priority,
+          Tags: tags,
+          'Content-Type': 'text/plain; charset=utf-8',
+        },
+        timeout: 10000,
+      });
+      pushSent = true;
+      console.log(`[Owner Alert] Instant Mobile Push sent to ntfy.sh/${ntfyTopic}`);
+    } catch (err) {
+      console.error('[ntfy Push Error]:', err.message);
+    }
+  }
+
+  // 3. Optional Direct Mobile SIM SMS via Bangladeshi BulkSMSBD API (if configured)
   const phone = normalizeBdPhone(db.settings.ownerAlertPhone || process.env.OWNER_ALERT_PHONE || '');
   const smsKey = getEffectiveKey('smsApiKey', 'SMS_API_KEY');
   const senderId = (db.settings.smsSenderId || process.env.SMS_SENDER_ID || '8809617613541').trim();
@@ -355,11 +379,13 @@ async function sendOwnerMobileAlert({ title, body, category = 'alert' }) {
         timeout: 12000,
       });
       console.log(`[Owner Alert] Direct Mobile SMS sent to 88${phone}`);
-      return { via: 'sms' };
+      return { via: pushSent ? 'mobile_push+sms' : 'sms' };
     } catch (err) {
       console.error('[Owner SMS Error]:', err.message);
     }
   }
+
+  if (pushSent) return { via: 'mobile_push' };
 
   // 3. Free Fallback: Send alert to Owner's own Facebook Messenger PSID (if configured)
   const ownerPsid = (db.settings.ownerMessengerPsid || process.env.OWNER_MESSENGER_PSID || '').trim();
@@ -2315,6 +2341,7 @@ app.post('/api/settings', (req, res) => {
     'customInstructions',
     'autoAnswerCalls',
     'autoHideNegativeComments',
+    'ntfyTopic',
     'ownerAlertPhone',
     'smsApiKey',
     'smsSenderId',
