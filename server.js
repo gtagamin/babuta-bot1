@@ -53,6 +53,19 @@ function getDefaultData() {
     },
     callLogs: [],
     notifications: [],
+    usage: {
+      date: new Date().toISOString().slice(0, 10),
+      instantZeroQuota: 0,
+      geminiFlash: 0,
+      geminiFlashLite: 0,
+      groq: 0,
+      voiceNotesSent: 0,
+      limits: {
+        geminiFlash: 500,
+        geminiFlashLite: 1000,
+        groq: 1000,
+      },
+    },
     trainingRules: [
       {
         id: 'train-delivery-time',
@@ -114,6 +127,7 @@ function loadData() {
       orders: Array.isArray(parsed.orders) ? parsed.orders : [],
       callLogs: Array.isArray(parsed.callLogs) ? parsed.callLogs : [],
       notifications: Array.isArray(parsed.notifications) ? parsed.notifications : [],
+      usage: parsed.usage && typeof parsed.usage === 'object' ? { ...defaults.usage, ...parsed.usage, limits: { ...defaults.usage.limits, ...(parsed.usage.limits || {}) } } : defaults.usage,
       chatLogs: Array.isArray(parsed.chatLogs) ? parsed.chatLogs : [],
       sessions: parsed.sessions && typeof parsed.sessions === 'object' ? parsed.sessions : {},
     };
@@ -133,6 +147,33 @@ function saveData() {
   } catch (err) {
     console.error('[DB] Error saving data.json:', err.message);
   }
+}
+
+function ensureTodayUsage() {
+  const today = new Date().toISOString().slice(0, 10);
+  if (!db.usage || db.usage.date !== today) {
+    const prevLimits = db.usage?.limits || { geminiFlash: 500, geminiFlashLite: 1000, groq: 1000 };
+    db.usage = {
+      date: today,
+      instantZeroQuota: 0,
+      geminiFlash: 0,
+      geminiFlashLite: 0,
+      groq: 0,
+      voiceNotesSent: 0,
+      limits: prevLimits,
+    };
+  }
+  return db.usage;
+}
+
+function trackUsage(engine) {
+  const u = ensureTodayUsage();
+  if (engine === 'instant_zero_quota') u.instantZeroQuota++;
+  else if (engine === 'gemini-2.5-flash') u.geminiFlash++;
+  else if (engine === 'gemini-2.5-flash-lite') u.geminiFlashLite++;
+  else if (engine && engine.startsWith('groq')) u.groq++;
+  else if (engine === 'voice_note') u.voiceNotesSent++;
+  saveData();
 }
 
 function getEffectiveKey(field, envName) {
@@ -647,6 +688,7 @@ async function generateAiSalesReply({
   if (!isComment && !imagePart && !audioPart) {
     const instant = tryInstantReply(userText, false);
     if (instant) {
+      trackUsage('instant_zero_quota');
       console.log('[AI Engine] Handled via Smart Instant Reply (0 AI quota used)');
       return instant;
     }
@@ -753,6 +795,7 @@ async function generateAiSalesReply({
   }
 
   parsed.engine = usedEngine;
+  trackUsage(usedEngine);
   return parsed;
 }
 
@@ -1179,6 +1222,7 @@ async function handleMessengerEvent(event) {
         if (voiceFile?.publicUrl && /^https?:\/\//i.test(voiceFile.publicUrl)) {
           await sendMessengerAudio(senderId, voiceFile.publicUrl);
           sentAudioRelUrl = voiceFile.relUrl;
+          trackUsage('voice_note');
           console.log('[Messenger] Sent Bangla AI Voice Note:', voiceFile.publicUrl);
         }
       } catch (vErr) {
@@ -1756,6 +1800,21 @@ app.get('/api/state', (req, res) => {
       return (b.lastInteractionAt || 0) - (a.lastInteractionAt || 0);
     });
 
+  const u = ensureTodayUsage();
+  const hasGroq = Boolean(getEffectiveKey('groqApiKey', 'GROQ_API_KEY'));
+  const hasGemini = Boolean(getEffectiveKey('geminiApiKey', 'GEMINI_API_KEY'));
+
+  const flashRem = hasGemini ? Math.max(0, u.limits.geminiFlash - u.geminiFlash) : 0;
+  const liteRem = hasGemini ? Math.max(0, u.limits.geminiFlashLite - u.geminiFlashLite) : 0;
+  const groqRem = hasGroq ? Math.max(0, u.limits.groq - u.groq) : 0;
+  const totalLimit = (hasGemini ? u.limits.geminiFlash + u.limits.geminiFlashLite : 0) + (hasGroq ? u.limits.groq : 0);
+  const totalUsed = u.geminiFlash + u.geminiFlashLite + u.groq;
+  const totalRemaining = flashRem + liteRem + groqRem;
+  const overallUsedPct = totalLimit > 0 ? Math.min(100, Math.round((totalUsed / totalLimit) * 100)) : 0;
+  const overallRemPct = Math.max(0, 100 - overallUsedPct);
+  // Assuming ~3 messages per customer, with ~50% answered by Smart Instant Engine (0 quota) -> ~1.5 AI calls per customer
+  const estRemainingCustomers = Math.round(totalRemaining / 1.5);
+
   res.json({
     settings: db.settings,
     trainingRules: db.trainingRules || [],
@@ -1765,6 +1824,17 @@ app.get('/api/state', (req, res) => {
     notifications: db.notifications || [],
     chatLogs: db.chatLogs,
     conversations,
+    usage: {
+      ...u,
+      hasGemini,
+      hasGroq,
+      totalLimit,
+      totalUsed,
+      totalRemaining,
+      overallUsedPct,
+      overallRemPct,
+      estRemainingCustomers,
+    },
     stats: {
       totalOrders,
       confirmedCod,
