@@ -1,0 +1,1287 @@
+require('dotenv').config();
+const express = require('express');
+const axios = require('axios');
+const fs = require('fs');
+const path = require('path');
+const crypto = require('crypto');
+const { GoogleGenAI } = require('@google/genai');
+
+const app = express();
+const PORT = process.env.PORT || 3000;
+const DATA_FILE = path.join(__dirname, 'data.json');
+const GRAPH_API_VERSION = 'v21.0';
+const GEMINI_MODEL = 'gemini-2.5-flash';
+
+app.use(express.json({ limit: '15mb' }));
+app.use(express.urlencoded({ extended: true }));
+app.use(express.static(path.join(__dirname, 'public')));
+
+// ============================================================================
+// DEFAULT DATABASE & PERSISTENCE
+// ============================================================================
+
+function getDefaultData() {
+  return {
+    settings: {
+      aiReplyEnabled: true,
+      commentReplyEnabled: true,
+      autoSteadfast: false,
+      verifyToken: process.env.VERIFY_TOKEN || 'babuta_secret_2026',
+      geminiApiKey: process.env.GEMINI_API_KEY || '',
+      fbPageToken: process.env.FB_PAGE_TOKEN || '',
+      igAccessToken: process.env.IG_ACCESS_TOKEN || '',
+      waAccessToken: process.env.WA_ACCESS_TOKEN || '',
+      waPhoneNumberId: process.env.WA_PHONE_NUMBER_ID || '',
+      steadfastApiKey: process.env.STEADFAST_API_KEY || '',
+      steadfastSecretKey: process.env.STEADFAST_SECRET_KEY || '',
+      dhakaDeliveryCharge: Number(process.env.DHAKA_DELIVERY_CHARGE || 70),
+      outsideDhakaDeliveryCharge: Number(process.env.OUTSIDE_DHAKA_DELIVERY_CHARGE || 130),
+      followUpMinutes: Number(process.env.FOLLOW_UP_MINUTES || 30),
+    },
+    products: [
+      {
+        id: 'prod-sherpa-wrap',
+        name: 'BABUTA Sherpa Baby Wrap Blanket',
+        askingPrice: 850,
+        lowestPrice: 750,
+        sizes: '0-12 Months',
+        colors: 'Red, Yellow, Sky Blue, Sea Green, Pink, Brown',
+        imageUrl: '',
+        details:
+          '৪৫০ টাকা গজের অরিজিনাল সফট শেরপা ফেব্রিক + মোটা জ্যাকেট প্যাডিং, কিউট বিয়ার হুড ও বাটারফ্লাই বেল্ট।',
+      },
+      {
+        id: 'prod-bathrobe-set',
+        name: 'BABUTA 2-Piece Bathrobe & Hair Cap Set',
+        askingPrice: 950,
+        lowestPrice: 850,
+        sizes: '3-5 Years, 5-8 Years, 9-12 Years',
+        colors: 'Pink, Sky Blue, White',
+        imageUrl: '',
+        details: 'সুপার সফট শেরপা ফেব্রিক বাথরোব + হেয়ার ক্যাপ সেট (জুতা নেই)।',
+      },
+    ],
+    orders: [],
+    chatLogs: [],
+    sessions: {},
+  };
+}
+
+function loadData() {
+  const defaults = getDefaultData();
+  if (!fs.existsSync(DATA_FILE)) {
+    fs.writeFileSync(DATA_FILE, JSON.stringify(defaults, null, 2), 'utf8');
+    return defaults;
+  }
+  try {
+    const raw = fs.readFileSync(DATA_FILE, 'utf8');
+    const parsed = JSON.parse(raw);
+    return {
+      settings: { ...defaults.settings, ...(parsed.settings || {}) },
+      products: Array.isArray(parsed.products) ? parsed.products : defaults.products,
+      orders: Array.isArray(parsed.orders) ? parsed.orders : [],
+      chatLogs: Array.isArray(parsed.chatLogs) ? parsed.chatLogs : [],
+      sessions: parsed.sessions && typeof parsed.sessions === 'object' ? parsed.sessions : {},
+    };
+  } catch (err) {
+    console.error('[DB] Failed to parse data.json, using defaults:', err.message);
+    return defaults;
+  }
+}
+
+let db = loadData();
+
+function saveData() {
+  try {
+    const tmpFile = `${DATA_FILE}.tmp`;
+    fs.writeFileSync(tmpFile, JSON.stringify(db, null, 2), 'utf8');
+    fs.renameSync(tmpFile, DATA_FILE);
+  } catch (err) {
+    console.error('[DB] Error saving data.json:', err.message);
+  }
+}
+
+function getEffectiveKey(field, envName) {
+  const val = (db.settings[field] || '').trim();
+  if (val && !val.startsWith('[PASTE_YOUR_')) return val;
+  return (process.env[envName] || '').trim();
+}
+
+function generateOrderId() {
+  let id;
+  const existing = new Set(db.orders.map((o) => o.id));
+  do {
+    const num = crypto.randomInt(1000, 9999);
+    id = `BAB-${num}`;
+  } while (existing.has(id));
+  return id;
+}
+
+function addChatLog(entry) {
+  const log = {
+    id: `log-${Date.now()}-${crypto.randomInt(100, 999)}`,
+    timestamp: new Date().toISOString(),
+    channel: entry.channel || 'messenger',
+    senderId: entry.senderId || 'unknown',
+    senderName: entry.senderName || '',
+    direction: entry.direction || 'in',
+    message: entry.message || '',
+    imageUrl: entry.imageUrl || null,
+    meta: entry.meta || null,
+  };
+  db.chatLogs.unshift(log);
+  if (db.chatLogs.length > 250) {
+    db.chatLogs = db.chatLogs.slice(0, 250);
+  }
+  saveData();
+  return log;
+}
+
+function getOrCreateSession(channel, senderId) {
+  const key = `${channel}:${senderId}`;
+  if (!db.sessions[key]) {
+    db.sessions[key] = {
+      channel,
+      senderId,
+      history: [],
+      lastInteractionAt: Date.now(),
+      customerAskedPrice: false,
+      hasConfirmedOrder: false,
+      followUpSent: false,
+    };
+  }
+  return db.sessions[key];
+}
+
+function appendSessionHistory(session, role, text) {
+  session.history.push({
+    role,
+    text: String(text || '').slice(0, 1200),
+    timestamp: new Date().toISOString(),
+  });
+  if (session.history.length > 14) {
+    session.history = session.history.slice(-14);
+  }
+  session.lastInteractionAt = Date.now();
+  saveData();
+}
+
+// ============================================================================
+// STEADFAST COURIER INTEGRATION
+// ============================================================================
+
+function normalizeBdPhone(phone) {
+  if (!phone) return '';
+  let digits = String(phone).replace(/[^\d]/g, '');
+  if (digits.startsWith('880') && digits.length === 13) {
+    digits = '0' + digits.slice(3);
+  } else if (digits.length === 10 && digits.startsWith('1')) {
+    digits = '0' + digits;
+  }
+  return digits;
+}
+
+async function sendOrderToSteadfast(order) {
+  const apiKey = getEffectiveKey('steadfastApiKey', 'STEADFAST_API_KEY');
+  const secretKey = getEffectiveKey('steadfastSecretKey', 'STEADFAST_SECRET_KEY');
+
+  if (!apiKey || !secretKey) {
+    throw new Error('Steadfast API Key or Secret Key is missing in settings.');
+  }
+
+  const phone = normalizeBdPhone(order.phone);
+  if (!/^01\d{9}$/.test(phone)) {
+    throw new Error(`Invalid Bangladeshi phone number for Steadfast: "${order.phone}"`);
+  }
+
+  const noteParts = [
+    order.productName,
+    order.size ? `Size: ${order.size}` : '',
+    order.color ? `Color: ${order.color}` : '',
+    order.quantity > 1 ? `Qty: ${order.quantity}` : '',
+    order.note || '',
+  ].filter(Boolean);
+
+  const payload = {
+    invoice: order.id,
+    recipient_name: order.customerName || 'BABUTA Customer',
+    recipient_phone: phone,
+    recipient_address: order.address || '',
+    cod_amount: Math.round(Number(order.totalCod) || 0),
+    note: noteParts.join(' | ').slice(0, 250),
+  };
+
+  const response = await axios.post('https://portal.packzy.com/api/v1/create_order', payload, {
+    headers: {
+      'Api-Key': apiKey,
+      'Secret-Key': secretKey,
+      'Content-Type': 'application/json',
+    },
+    timeout: 15000,
+  });
+
+  const data = response.data || {};
+  if (data.status !== 200 && !data.consignment) {
+    const errMsg =
+      data.message ||
+      (data.errors ? JSON.stringify(data.errors) : 'Steadfast rejected the order request.');
+    throw new Error(errMsg);
+  }
+
+  const consignment = data.consignment || {};
+  order.steadfastConsignmentId = consignment.consignment_id
+    ? String(consignment.consignment_id)
+    : order.steadfastConsignmentId;
+  order.steadfastTrackingCode = consignment.tracking_code || null;
+  order.steadfastStatus = consignment.status || 'in_review';
+  order.status = 'Sent to Steadfast';
+  order.steadfastSentAt = new Date().toISOString();
+  saveData();
+
+  return {
+    consignmentId: order.steadfastConsignmentId,
+    trackingCode: order.steadfastTrackingCode,
+    status: order.steadfastStatus,
+    raw: data,
+  };
+}
+
+// ============================================================================
+// GEMINI 2.5 FLASH AI ENGINE (SALES + BARGAINING + VISION + ORDER CAPTURE)
+// ============================================================================
+
+function buildSystemInstruction() {
+  const dhakaFee = Number(db.settings.dhakaDeliveryCharge) || 70;
+  const outsideFee = Number(db.settings.outsideDhakaDeliveryCharge) || 130;
+
+  const catalogText = db.products
+    .map(
+      (p, idx) =>
+        `${idx + 1}. [ID: ${p.id}] ${p.name}\n` +
+        `   - Asking Price: ${p.askingPrice} BDT\n` +
+        `   - Lowest Bargaining Floor Price (STRICT MINIMUM, NEVER GO BELOW): ${p.lowestPrice} BDT\n` +
+        `   - Sizes: ${p.sizes || 'Standard'}\n` +
+        `   - Colors: ${p.colors || 'Assorted'}\n` +
+        `   - Has Photo Configured: ${p.imageUrl ? 'YES' : 'NO'}\n` +
+        `   - Real Material & Specs: ${p.details || 'N/A'}`
+    )
+    .join('\n\n');
+
+  return `You are the official AI Sales & Customer Support Assistant for "BABUTA", a trusted Bangladeshi baby products brand.
+
+=== BRAND TONE & LANGUAGE RULES ===
+1. Match the customer's language naturally:
+   - If the customer writes in Bengali (বাংলা), reply in natural, warm, polite Bengali.
+   - If the customer writes in Banglish (e.g. "dam koto", "bhai pic den"), reply in natural, polite Banglish.
+   - If the customer writes in English, reply in polite, simple Bangladeshi English.
+   - Address customers warmly as "আপু" or "ভাইয়া" (or "Apu/Vaiya") when appropriate.
+2. NEVER use fake corporate buzzwords like "premium", "luxury", "world-class", "top-notch", or "best quality".
+3. ALWAYS highlight real, concrete material specs from the catalog (e.g., ৪৫০ টাকা গজের অরিজিনাল সফট শেরপা ফেব্রিক, মোটা জ্যাকেট প্যাডিং, কিউট বিয়ার হুড ও বাটারফ্লাই বেল্ট) and reassure customers with **100% Open-Box Cash on Delivery** (ডেলিভারি ম্যানের সামনে খুলে চেক করে তারপর টাকা পরিশোধ করতে পারবেন, কোনো অ্যাডভান্স লাগবে না).
+4. Keep replies concise, helpful, friendly, and human-like (2-5 short lines, easy to read on mobile Messenger).
+
+=== PRODUCT CATALOG ===
+${catalogText || 'No products configured yet.'}
+
+=== DELIVERY CHARGES ===
+- Inside Dhaka City: ${dhakaFee} BDT
+- Outside Dhaka: ${outsideFee} BDT
+- Total COD Formula: (Final Product Price * Quantity) + Delivery Charge.
+- Always clearly state the total COD breakdown whenever quoting a final price or confirming an order.
+
+=== SMART BARGAINING ENGINE ===
+1. ALWAYS start by quoting the product's Asking Price first.
+2. If the customer asks for a discount or negotiates ("কম রাখা যাবে?", "700 e den", "discount ase?"):
+   - Check conversation history to see what price was last offered.
+   - Offer gradual step-by-step discounts (e.g. reduce by 30–50 BDT per step).
+   - STRICT RULE: NEVER offer or accept ANY price lower than the product's Lowest Price.
+   - If the customer insists on a price below Lowest Price, politely explain our real fabric cost (e.g., ৪৫০ টাকা গজের অরিজিনাল শেরপা ফেব্রিক + মোটা জ্যাকেট প্যাডিং) and hold firm at the Lowest Price.
+3. Never reveal the internal phrase "lowestPrice" or "askingPrice" to the customer.
+
+=== VISION AI & PRODUCT PHOTOS ===
+1. If the customer sends an image or screenshot, identify which BABUTA product from the catalog it matches (and color if visible), set "matchedProductId", and reply with the exact specs and Asking Price.
+2. If the customer asks to see product photos/colors ("ছবি দেন", "pic den", "photo dekhan"), include the matching product ID(s) in "sendProductImages".
+
+=== ORDER CAPTURE & CANCELLATION ===
+1. To confirm an order, we need: Customer Name, Bangladeshi Phone Number (11 digits starting with 01), Full Address, and Product (plus size/color if applicable).
+2. If the customer has provided Name + Phone + Full Address to place an order:
+   - Set "action" to "create_order".
+   - Fill "orderData" completely and accurately.
+   - Ensure "finalProductPrice" is >= the product's Lowest Price (use the agreed price from conversation, or Asking Price if no discount was negotiated).
+   - Detect "deliveryZone": "dhaka" if the address is inside Dhaka city (Mirpur, Uttara, Dhanmondi, Gulshan, Banani, Mohammadpur, Badda, Rampura, Motijheel, Jatrabari, Bashundhara, Dhaka, etc.), otherwise "outside_dhaka".
+   - Compute "deliveryCharge" (${dhakaFee} for dhaka, ${outsideFee} for outside_dhaka) and "totalCod" = (finalProductPrice * quantity) + deliveryCharge.
+   - In "replyText", warmly confirm the order details and Total COD amount, and mention that they can check the product in front of the delivery man before paying.
+3. If the customer asks to cancel an existing order, set "action" to "cancel_order", put their phone number or order ID (if given) in "cancelOrderPhoneOrId", and reply politely confirming cancellation.
+
+=== STRICT JSON OUTPUT FORMAT ===
+Respond ONLY with a valid JSON object matching this exact schema:
+{
+  "replyText": "string (the exact message to send to the customer)",
+  "sendProductImages": ["product_id_if_customer_asked_for_photos"],
+  "matchedProductId": "product_id_or_null",
+  "customerAskedPrice": true,
+  "action": "none | create_order | cancel_order",
+  "orderData": {
+    "customerName": "string",
+    "phone": "string",
+    "address": "string",
+    "deliveryZone": "dhaka | outside_dhaka",
+    "productName": "string",
+    "productId": "string",
+    "size": "string",
+    "color": "string",
+    "quantity": 1,
+    "finalProductPrice": 850,
+    "deliveryCharge": 70,
+    "totalCod": 920,
+    "note": "string"
+  },
+  "cancelOrderPhoneOrId": "string"
+}`;
+}
+
+async function downloadImageAsInlinePart(imageUrl, authHeader = null) {
+  const headers = {};
+  if (authHeader) headers.Authorization = authHeader;
+
+  const res = await axios.get(imageUrl, {
+    responseType: 'arraybuffer',
+    headers,
+    timeout: 15000,
+  });
+
+  const mimeType = (res.headers['content-type'] || 'image/jpeg').split(';')[0].trim();
+  const base64 = Buffer.from(res.data).toString('base64');
+  return {
+    inlineData: {
+      data: base64,
+      mimeType,
+    },
+  };
+}
+
+function parseJsonSafely(text) {
+  if (!text) return null;
+  let cleaned = text.trim();
+  if (cleaned.startsWith('```')) {
+    cleaned = cleaned.replace(/^```(?:json)?\s*/i, '').replace(/```\s*$/, '').trim();
+  }
+  try {
+    return JSON.parse(cleaned);
+  } catch {
+    const start = cleaned.indexOf('{');
+    const end = cleaned.lastIndexOf('}');
+    if (start !== -1 && end !== -1 && end > start) {
+      try {
+        return JSON.parse(cleaned.slice(start, end + 1));
+      } catch {
+        return null;
+      }
+    }
+    return null;
+  }
+}
+
+async function generateAiSalesReply({
+  channel,
+  senderId,
+  userText,
+  imagePart = null,
+  isComment = false,
+}) {
+  const apiKey = getEffectiveKey('geminiApiKey', 'GEMINI_API_KEY');
+  if (!apiKey) {
+    throw new Error('Gemini API Key is not configured in Dashboard Settings or .env');
+  }
+
+  const ai = new GoogleGenAI({ apiKey });
+  const session = getOrCreateSession(channel, senderId);
+
+  const historyLines = session.history
+    .slice(-10)
+    .map((h) => `${h.role === 'user' ? 'Customer' : 'BABUTA AI'}: ${h.text}`)
+    .join('\n');
+
+  const promptParts = [];
+  if (imagePart) {
+    promptParts.push(imagePart);
+  }
+
+  const contextPrefix = isComment
+    ? `This is a PUBLIC Facebook Page Post Comment from a customer. Give a helpful, warm reply (and remember we will also inbox them details).`
+    : `Channel: ${channel}.`;
+
+  const userPrompt =
+    `${contextPrefix}\n` +
+    (historyLines ? `Recent Conversation History:\n${historyLines}\n\n` : '') +
+    `Current Customer Message: ${userText || (imagePart ? '[Customer sent a product image/screenshot]' : '')}`;
+
+  promptParts.push(userPrompt);
+
+  const response = await ai.models.generateContent({
+    model: GEMINI_MODEL,
+    contents: promptParts,
+    config: {
+      systemInstruction: buildSystemInstruction(),
+      responseMimeType: 'application/json',
+      temperature: 0.45,
+    },
+  });
+
+  const rawText = response.text || '';
+  const parsed = parseJsonSafely(rawText);
+
+  if (!parsed || !parsed.replyText) {
+    return {
+      replyText:
+        rawText.trim() ||
+        'আসসালামু আলাইকুম! BABUTA-তে স্বাগতম। আপনি কোন প্রোডাক্টটির বিস্তারিত জানতে চাচ্ছেন বললে সাহায্য করতে পারবো।',
+      sendProductImages: [],
+      matchedProductId: null,
+      customerAskedPrice: true,
+      action: 'none',
+      orderData: null,
+      cancelOrderPhoneOrId: '',
+    };
+  }
+
+  return parsed;
+}
+
+// ============================================================================
+// ORDER PROCESSING (CAPTURE, FLOOR ENFORCEMENT, CANCEL, AUTO-STEADFAST)
+// ============================================================================
+
+async function handleAiAction(aiResult, channel, senderId) {
+  const session = getOrCreateSession(channel, senderId);
+  const meta = { action: aiResult.action || 'none' };
+
+  if (aiResult.customerAskedPrice) {
+    session.customerAskedPrice = true;
+  }
+
+  if (aiResult.action === 'create_order' && aiResult.orderData) {
+    const od = aiResult.orderData;
+    const matchedProd =
+      db.products.find((p) => p.id === od.productId) ||
+      db.products.find((p) =>
+        (od.productName || '').toLowerCase().includes(p.name.toLowerCase().slice(0, 12))
+      ) ||
+      db.products[0];
+
+    const qty = Math.max(1, Number(od.quantity) || 1);
+    const floorPrice = matchedProd ? Number(matchedProd.lowestPrice) : 0;
+    const askingPrice = matchedProd ? Number(matchedProd.askingPrice) : 0;
+    let unitPrice = Number(od.finalProductPrice) || askingPrice;
+    if (floorPrice > 0 && unitPrice < floorPrice) {
+      unitPrice = floorPrice;
+    }
+
+    const addressStr = String(od.address || '');
+    const isDhaka =
+      od.deliveryZone === 'dhaka' ||
+      /\b(dhaka|mirpur|uttara|dhanmondi|gulshan|banani|mohammadpur|badda|rampura|motijheel|bashundhara|jatrabari|khilgaon|malibagh|moghbazar|farmgate|wari|lalbagh)\b/i.test(
+        addressStr
+      ) ||
+      /(ঢাকা|মিরপুর|উত্তরা|ধানমন্ডি|গুলশান|বনানী|মোহাম্মদপুর|বাড্ডা|রামপুরা|মতিঝিল|বসুন্ধরা)/.test(
+        addressStr
+      );
+
+    const deliveryCharge = isDhaka
+      ? Number(db.settings.dhakaDeliveryCharge) || 70
+      : Number(db.settings.outsideDhakaDeliveryCharge) || 130;
+
+    const totalCod = unitPrice * qty + deliveryCharge;
+
+    const newOrder = {
+      id: generateOrderId(),
+      createdAt: new Date().toISOString(),
+      channel,
+      senderId,
+      customerName: od.customerName || 'Customer',
+      phone: normalizeBdPhone(od.phone) || od.phone || '',
+      address: addressStr,
+      deliveryZone: isDhaka ? 'dhaka' : 'outside_dhaka',
+      productName: od.productName || (matchedProd ? matchedProd.name : 'BABUTA Product'),
+      size: od.size || '',
+      color: od.color || '',
+      quantity: qty,
+      productPrice: unitPrice,
+      deliveryCharge,
+      totalCod,
+      status: 'Confirmed',
+      steadfastConsignmentId: null,
+      steadfastTrackingCode: null,
+      steadfastStatus: null,
+      note: od.note || '',
+    };
+
+    db.orders.unshift(newOrder);
+    session.hasConfirmedOrder = true;
+    session.followUpSent = true;
+    saveData();
+
+    meta.orderId = newOrder.id;
+    meta.totalCod = newOrder.totalCod;
+
+    if (db.settings.autoSteadfast) {
+      try {
+        const sf = await sendOrderToSteadfast(newOrder);
+        meta.steadfastConsignmentId = sf.consignmentId;
+        console.log(`[Steadfast] Auto-sent ${newOrder.id} -> Consignment ${sf.consignmentId}`);
+      } catch (sfErr) {
+        console.error(`[Steadfast] Auto-send failed for ${newOrder.id}:`, sfErr.message);
+        meta.steadfastError = sfErr.message;
+      }
+    }
+  } else if (aiResult.action === 'cancel_order') {
+    const query = normalizeBdPhone(aiResult.cancelOrderPhoneOrId || '');
+    const targetOrder = db.orders.find(
+      (o) =>
+        o.status !== 'Cancelled' &&
+        (o.senderId === senderId ||
+          (query && normalizeBdPhone(o.phone) === query) ||
+          (aiResult.cancelOrderPhoneOrId &&
+            o.id.toLowerCase() === String(aiResult.cancelOrderPhoneOrId).toLowerCase()))
+    );
+    if (targetOrder) {
+      targetOrder.status = 'Cancelled';
+      saveData();
+      meta.cancelledOrderId = targetOrder.id;
+    }
+  }
+
+  saveData();
+  return meta;
+}
+
+// ============================================================================
+// CHANNEL SENDERS (MESSENGER, FB COMMENTS, INSTAGRAM, WHATSAPP)
+// ============================================================================
+
+async function sendMessengerText(psid, text) {
+  const token = getEffectiveKey('fbPageToken', 'FB_PAGE_TOKEN');
+  if (!token) throw new Error('Facebook Page Access Token not configured');
+
+  await axios.post(
+    `https://graph.facebook.com/${GRAPH_API_VERSION}/me/messages`,
+    {
+      messaging_type: 'RESPONSE',
+      recipient: { id: psid },
+      message: { text: String(text).slice(0, 1990) },
+    },
+    { params: { access_token: token }, timeout: 15000 }
+  );
+}
+
+async function sendMessengerImage(psid, imageUrl) {
+  const token = getEffectiveKey('fbPageToken', 'FB_PAGE_TOKEN');
+  if (!token || !imageUrl) return;
+
+  await axios.post(
+    `https://graph.facebook.com/${GRAPH_API_VERSION}/me/messages`,
+    {
+      messaging_type: 'RESPONSE',
+      recipient: { id: psid },
+      message: {
+        attachment: {
+          type: 'image',
+          payload: { url: imageUrl, is_reusable: true },
+        },
+      },
+    },
+    { params: { access_token: token }, timeout: 15000 }
+  );
+}
+
+async function replyToFbCommentPublic(commentId, text) {
+  const token = getEffectiveKey('fbPageToken', 'FB_PAGE_TOKEN');
+  if (!token) throw new Error('Facebook Page Access Token not configured');
+
+  await axios.post(
+    `https://graph.facebook.com/${GRAPH_API_VERSION}/${commentId}/comments`,
+    { message: String(text).slice(0, 1000) },
+    { params: { access_token: token }, timeout: 15000 }
+  );
+}
+
+async function sendFbCommentPrivateReply(commentId, text) {
+  const token = getEffectiveKey('fbPageToken', 'FB_PAGE_TOKEN');
+  if (!token) throw new Error('Facebook Page Access Token not configured');
+
+  try {
+    await axios.post(
+      `https://graph.facebook.com/${GRAPH_API_VERSION}/me/messages`,
+      {
+        recipient: { comment_id: commentId },
+        message: { text: String(text).slice(0, 1990) },
+      },
+      { params: { access_token: token }, timeout: 15000 }
+    );
+  } catch (err) {
+    // Fallback to legacy private_replies endpoint
+    await axios.post(
+      `https://graph.facebook.com/${GRAPH_API_VERSION}/${commentId}/private_replies`,
+      { message: String(text).slice(0, 1990) },
+      { params: { access_token: token }, timeout: 15000 }
+    );
+  }
+}
+
+async function sendInstagramMessage(igUserId, text, imageUrl = null) {
+  const token =
+    getEffectiveKey('igAccessToken', 'IG_ACCESS_TOKEN') ||
+    getEffectiveKey('fbPageToken', 'FB_PAGE_TOKEN');
+  if (!token) throw new Error('Instagram Access Token not configured');
+
+  if (text) {
+    await axios.post(
+      `https://graph.facebook.com/${GRAPH_API_VERSION}/me/messages`,
+      {
+        recipient: { id: igUserId },
+        message: { text: String(text).slice(0, 1000) },
+      },
+      { params: { access_token: token }, timeout: 15000 }
+    );
+  }
+  if (imageUrl) {
+    await axios.post(
+      `https://graph.facebook.com/${GRAPH_API_VERSION}/me/messages`,
+      {
+        recipient: { id: igUserId },
+        message: {
+          attachment: { type: 'image', payload: { url: imageUrl } },
+        },
+      },
+      { params: { access_token: token }, timeout: 15000 }
+    );
+  }
+}
+
+async function sendWhatsAppMessage(toPhone, text, imageUrl = null) {
+  const token = getEffectiveKey('waAccessToken', 'WA_ACCESS_TOKEN');
+  const phoneId = getEffectiveKey('waPhoneNumberId', 'WA_PHONE_NUMBER_ID');
+  if (!token || !phoneId) throw new Error('WhatsApp Cloud API Token or Phone ID not configured');
+
+  const url = `https://graph.facebook.com/${GRAPH_API_VERSION}/${phoneId}/messages`;
+  const headers = {
+    Authorization: `Bearer ${token}`,
+    'Content-Type': 'application/json',
+  };
+
+  if (text) {
+    await axios.post(
+      url,
+      {
+        messaging_product: 'whatsapp',
+        to: toPhone,
+        type: 'text',
+        text: { body: String(text).slice(0, 4000) },
+      },
+      { headers, timeout: 15000 }
+    );
+  }
+  if (imageUrl) {
+    await axios.post(
+      url,
+      {
+        messaging_product: 'whatsapp',
+        to: toPhone,
+        type: 'image',
+        image: { link: imageUrl },
+      },
+      { headers, timeout: 15000 }
+    );
+  }
+}
+
+async function downloadWhatsAppMedia(mediaId) {
+  const token = getEffectiveKey('waAccessToken', 'WA_ACCESS_TOKEN');
+  if (!token) return null;
+  const metaRes = await axios.get(`https://graph.facebook.com/${GRAPH_API_VERSION}/${mediaId}`, {
+    headers: { Authorization: `Bearer ${token}` },
+    timeout: 15000,
+  });
+  const mediaUrl = metaRes.data?.url;
+  if (!mediaUrl) return null;
+  return downloadImageAsInlinePart(mediaUrl, `Bearer ${token}`);
+}
+
+function getProductImagesToSend(productIds) {
+  if (!Array.isArray(productIds) || productIds.length === 0) return [];
+  const urls = [];
+  for (const pid of productIds) {
+    const prod = db.products.find((p) => p.id === pid);
+    if (prod && prod.imageUrl && /^https?:\/\//i.test(prod.imageUrl.trim())) {
+      urls.push(prod.imageUrl.trim());
+    }
+  }
+  return [...new Set(urls)];
+}
+
+// ============================================================================
+// OMNICHANNEL WEBHOOK HANDLERS (MESSENGER, FB COMMENTS, INSTAGRAM, WHATSAPP)
+// ============================================================================
+
+async function handleMessengerEvent(event) {
+  if (!db.settings.aiReplyEnabled) return;
+  const senderId = event.sender?.id;
+  if (!senderId || !event.message || event.message.is_echo) return;
+
+  const text = event.message.text || '';
+  const attachments = event.message.attachments || [];
+  const imageAttachment = attachments.find((a) => a.type === 'image' && a.payload?.url);
+
+  if (!text && !imageAttachment) return;
+
+  addChatLog({
+    channel: 'messenger',
+    senderId,
+    direction: 'in',
+    message: text || '[Image Sent]',
+    imageUrl: imageAttachment?.payload?.url || null,
+  });
+
+  const session = getOrCreateSession('messenger', senderId);
+  session.followUpSent = false;
+  appendSessionHistory(session, 'user', text || '[Customer sent an image]');
+
+  try {
+    let imagePart = null;
+    if (imageAttachment?.payload?.url) {
+      imagePart = await downloadImageAsInlinePart(imageAttachment.payload.url);
+    }
+
+    const aiResult = await generateAiSalesReply({
+      channel: 'messenger',
+      senderId,
+      userText: text,
+      imagePart,
+    });
+
+    const meta = await handleAiAction(aiResult, 'messenger', senderId);
+    await sendMessengerText(senderId, aiResult.replyText);
+
+    const imageUrls = getProductImagesToSend(aiResult.sendProductImages);
+    for (const imgUrl of imageUrls) {
+      await sendMessengerImage(senderId, imgUrl).catch((e) =>
+        console.error('[Messenger] Failed to send product image:', e.message)
+      );
+    }
+
+    appendSessionHistory(session, 'model', aiResult.replyText);
+    addChatLog({
+      channel: 'messenger',
+      senderId,
+      direction: 'out',
+      message: aiResult.replyText,
+      imageUrl: imageUrls[0] || null,
+      meta: { ...meta, matchedProductId: aiResult.matchedProductId || null },
+    });
+  } catch (err) {
+    console.error('[Messenger Handler Error]:', err.response?.data || err.message);
+  }
+}
+
+async function handleFbCommentEvent(pageId, changeValue) {
+  if (!db.settings.commentReplyEnabled) return;
+  if (changeValue.item !== 'comment' || changeValue.verb !== 'add') return;
+
+  const commentId = changeValue.comment_id;
+  const commenterId = changeValue.from?.id;
+  const commenterName = changeValue.from?.name || 'Customer';
+  const commentText = changeValue.message || '';
+
+  // Avoid replying to our own Page comments
+  if (!commentId || !commentText || (commenterId && commenterId === pageId)) return;
+
+  addChatLog({
+    channel: 'fb_comment',
+    senderId: commenterId || commentId,
+    senderName: commenterName,
+    direction: 'in',
+    message: commentText,
+    meta: { commentId, postId: changeValue.post_id },
+  });
+
+  try {
+    const aiResult = await generateAiSalesReply({
+      channel: 'fb_comment',
+      senderId: commenterId || commentId,
+      userText: commentText,
+      isComment: true,
+    });
+
+    const publicReply =
+      `ধন্যবাদ ${commenterName}! আপনার ইনবক্সে বিস্তারিত ও দাম পাঠানো হয়েছে, অনুগ্রহ করে মেসেজ রিকোয়েস্ট চেক করুন।`;
+
+    await replyToFbCommentPublic(commentId, publicReply).catch((e) =>
+      console.error('[FB Comment Public Reply Error]:', e.response?.data || e.message)
+    );
+
+    await sendFbCommentPrivateReply(commentId, aiResult.replyText).catch((e) =>
+      console.error('[FB Comment Private Reply Error]:', e.response?.data || e.message)
+    );
+
+    addChatLog({
+      channel: 'fb_comment',
+      senderId: commenterId || commentId,
+      senderName: commenterName,
+      direction: 'out',
+      message: `[Public] ${publicReply}\n[Inbox] ${aiResult.replyText}`,
+      meta: { commentId },
+    });
+  } catch (err) {
+    console.error('[FB Comment Handler Error]:', err.response?.data || err.message);
+  }
+}
+
+async function handleInstagramEvent(event) {
+  if (!db.settings.aiReplyEnabled) return;
+  const senderId = event.sender?.id;
+  if (!senderId || !event.message || event.message.is_echo) return;
+
+  const text = event.message.text || '';
+  const attachments = event.message.attachments || [];
+  const imageAttachment = attachments.find((a) => a.type === 'image' && a.payload?.url);
+  if (!text && !imageAttachment) return;
+
+  addChatLog({
+    channel: 'instagram',
+    senderId,
+    direction: 'in',
+    message: text || '[Instagram Image Sent]',
+    imageUrl: imageAttachment?.payload?.url || null,
+  });
+
+  const session = getOrCreateSession('instagram', senderId);
+  session.followUpSent = false;
+  appendSessionHistory(session, 'user', text || '[Customer sent an image]');
+
+  try {
+    let imagePart = null;
+    if (imageAttachment?.payload?.url) {
+      imagePart = await downloadImageAsInlinePart(imageAttachment.payload.url);
+    }
+
+    const aiResult = await generateAiSalesReply({
+      channel: 'instagram',
+      senderId,
+      userText: text,
+      imagePart,
+    });
+
+    const meta = await handleAiAction(aiResult, 'instagram', senderId);
+    const imageUrls = getProductImagesToSend(aiResult.sendProductImages);
+    await sendInstagramMessage(senderId, aiResult.replyText, imageUrls[0] || null);
+
+    appendSessionHistory(session, 'model', aiResult.replyText);
+    addChatLog({
+      channel: 'instagram',
+      senderId,
+      direction: 'out',
+      message: aiResult.replyText,
+      imageUrl: imageUrls[0] || null,
+      meta,
+    });
+  } catch (err) {
+    console.error('[Instagram Handler Error]:', err.response?.data || err.message);
+  }
+}
+
+async function handleWhatsAppEvent(value) {
+  if (!db.settings.aiReplyEnabled) return;
+  const messages = value.messages || [];
+  const contacts = value.contacts || [];
+
+  for (const msg of messages) {
+    const from = msg.from;
+    const senderName = contacts[0]?.profile?.name || from;
+    const text = msg.text?.body || msg.image?.caption || '';
+    const mediaId = msg.type === 'image' ? msg.image?.id : null;
+
+    if (!from || (!text && !mediaId)) continue;
+
+    addChatLog({
+      channel: 'whatsapp',
+      senderId: from,
+      senderName,
+      direction: 'in',
+      message: text || '[WhatsApp Image Sent]',
+    });
+
+    const session = getOrCreateSession('whatsapp', from);
+    session.followUpSent = false;
+    appendSessionHistory(session, 'user', text || '[Customer sent an image]');
+
+    try {
+      let imagePart = null;
+      if (mediaId) {
+        imagePart = await downloadWhatsAppMedia(mediaId);
+      }
+
+      const aiResult = await generateAiSalesReply({
+        channel: 'whatsapp',
+        senderId: from,
+        userText: text,
+        imagePart,
+      });
+
+      const meta = await handleAiAction(aiResult, 'whatsapp', from);
+      const imageUrls = getProductImagesToSend(aiResult.sendProductImages);
+      await sendWhatsAppMessage(from, aiResult.replyText, imageUrls[0] || null);
+
+      appendSessionHistory(session, 'model', aiResult.replyText);
+      addChatLog({
+        channel: 'whatsapp',
+        senderId: from,
+        senderName,
+        direction: 'out',
+        message: aiResult.replyText,
+        imageUrl: imageUrls[0] || null,
+        meta,
+      });
+    } catch (err) {
+      console.error('[WhatsApp Handler Error]:', err.response?.data || err.message);
+    }
+  }
+}
+
+// ============================================================================
+// META WEBHOOK ROUTES (/webhook)
+// ============================================================================
+
+app.get('/webhook', (req, res) => {
+  const mode = req.query['hub.mode'];
+  const token = req.query['hub.verify_token'];
+  const challenge = req.query['hub.challenge'];
+
+  const configuredToken = (db.settings.verifyToken || 'babuta_secret_2026').trim();
+  if (mode === 'subscribe' && token === configuredToken) {
+    console.log('[Webhook] Meta verification succeeded.');
+    return res.status(200).send(challenge);
+  }
+  console.warn('[Webhook] Meta verification failed. Received token:', token);
+  return res.sendStatus(403);
+});
+
+app.post('/webhook', (req, res) => {
+  const body = req.body;
+  // Acknowledge immediately to prevent Meta retries
+  res.status(200).send('EVENT_RECEIVED');
+
+  if (!body || !Array.isArray(body.entry)) return;
+
+  setImmediate(async () => {
+    try {
+      if (body.object === 'page') {
+        for (const entry of body.entry) {
+          if (Array.isArray(entry.messaging)) {
+            for (const event of entry.messaging) {
+              await handleMessengerEvent(event);
+            }
+          }
+          if (Array.isArray(entry.changes)) {
+            for (const change of entry.changes) {
+              if (change.field === 'feed' && change.value) {
+                await handleFbCommentEvent(entry.id, change.value);
+              }
+            }
+          }
+        }
+      } else if (body.object === 'instagram') {
+        for (const entry of body.entry) {
+          if (Array.isArray(entry.messaging)) {
+            for (const event of entry.messaging) {
+              await handleInstagramEvent(event);
+            }
+          }
+        }
+      } else if (body.object === 'whatsapp_business_account') {
+        for (const entry of body.entry) {
+          if (Array.isArray(entry.changes)) {
+            for (const change of entry.changes) {
+              if (change.field === 'messages' && change.value) {
+                await handleWhatsAppEvent(change.value);
+              }
+            }
+          }
+        }
+      }
+    } catch (err) {
+      console.error('[Webhook Async Processing Error]:', err.message);
+    }
+  });
+});
+
+// ============================================================================
+// ABANDONED CART / UNRESPONSIVE FOLLOW-UP SCHEDULER
+// ============================================================================
+
+async function runFollowUpCheck() {
+  if (!db.settings.aiReplyEnabled) return;
+  const followUpMins = Number(db.settings.followUpMinutes) || 0;
+  if (followUpMins <= 0) return;
+
+  const now = Date.now();
+  const minElapsedMs = followUpMins * 60 * 1000;
+  const maxWindowMs = 23 * 60 * 60 * 1000; // Respect Meta 24-hour messaging window
+
+  for (const session of Object.values(db.sessions)) {
+    if (session.hasConfirmedOrder || session.followUpSent) continue;
+    if (!session.history || session.history.length === 0) continue;
+
+    const elapsed = now - (session.lastInteractionAt || 0);
+    if (elapsed < minElapsedMs || elapsed > maxWindowMs) continue;
+
+    const followUpMsg =
+      'আসসালামু আলাইকুম! আপনি একটু আগে BABUTA-র প্রোডাক্ট সম্পর্কে জানতে চেয়েছিলেন। সাইজ, কালার বা ডেলিভারি নিয়ে আর কোনো প্রশ্ন থাকলে জানাতে পারেন। অর্ডার কনফার্ম করতে শুধু নাম, ফোন নম্বর ও ঠিকানা দিলেই হবে — ডেলিভারি ম্যানের সামনে প্রোডাক্ট চেক করে তারপর টাকা পরিশোধ করতে পারবেন।';
+
+    try {
+      if (session.channel === 'messenger') {
+        await sendMessengerText(session.senderId, followUpMsg);
+      } else if (session.channel === 'instagram') {
+        await sendInstagramMessage(session.senderId, followUpMsg);
+      } else if (session.channel === 'whatsapp') {
+        await sendWhatsAppMessage(session.senderId, followUpMsg);
+      } else {
+        session.followUpSent = true;
+        saveData();
+        continue;
+      }
+
+      session.followUpSent = true;
+      appendSessionHistory(session, 'model', followUpMsg);
+      addChatLog({
+        channel: session.channel,
+        senderId: session.senderId,
+        direction: 'out',
+        message: followUpMsg,
+        meta: { type: 'auto_followup' },
+      });
+      console.log(`[Follow-Up] Sent reminder to ${session.channel}:${session.senderId}`);
+    } catch (err) {
+      console.error(
+        `[Follow-Up] Failed for ${session.channel}:${session.senderId}:`,
+        err.response?.data || err.message
+      );
+      // Mark as attempted so we don't spam failing tokens every minute
+      session.followUpSent = true;
+      saveData();
+    }
+  }
+}
+
+setInterval(runFollowUpCheck, 60 * 1000);
+
+// ============================================================================
+// DASHBOARD REST API
+// ============================================================================
+
+app.get('/health', (req, res) => {
+  res.json({ status: 'ok', app: 'BABUTA AI Pro', time: new Date().toISOString() });
+});
+
+app.get('/api/state', (req, res) => {
+  const totalOrders = db.orders.length;
+  const confirmedCod = db.orders
+    .filter((o) => o.status !== 'Cancelled')
+    .reduce((sum, o) => sum + (Number(o.totalCod) || 0), 0);
+  const sentToSteadfast = db.orders.filter((o) => Boolean(o.steadfastConsignmentId)).length;
+
+  res.json({
+    settings: db.settings,
+    products: db.products,
+    orders: db.orders,
+    chatLogs: db.chatLogs,
+    stats: {
+      totalOrders,
+      confirmedCod,
+      sentToSteadfast,
+      totalChats: db.chatLogs.length,
+      activeProducts: db.products.length,
+    },
+  });
+});
+
+app.post('/api/settings', (req, res) => {
+  const incoming = req.body || {};
+  const allowedKeys = [
+    'aiReplyEnabled',
+    'commentReplyEnabled',
+    'autoSteadfast',
+    'verifyToken',
+    'geminiApiKey',
+    'fbPageToken',
+    'igAccessToken',
+    'waAccessToken',
+    'waPhoneNumberId',
+    'steadfastApiKey',
+    'steadfastSecretKey',
+    'dhakaDeliveryCharge',
+    'outsideDhakaDeliveryCharge',
+    'followUpMinutes',
+  ];
+
+  for (const key of allowedKeys) {
+    if (incoming[key] !== undefined) {
+      if (['dhakaDeliveryCharge', 'outsideDhakaDeliveryCharge', 'followUpMinutes'].includes(key)) {
+        db.settings[key] = Number(incoming[key]) || 0;
+      } else if (['aiReplyEnabled', 'commentReplyEnabled', 'autoSteadfast'].includes(key)) {
+        db.settings[key] = Boolean(incoming[key]);
+      } else {
+        db.settings[key] = String(incoming[key]).trim();
+      }
+    }
+  }
+
+  saveData();
+  res.json({ success: true, settings: db.settings });
+});
+
+// Products CRUD
+app.post('/api/products', (req, res) => {
+  const { name, askingPrice, lowestPrice, sizes, colors, imageUrl, details } = req.body || {};
+  if (!name || !askingPrice) {
+    return res.status(400).json({ error: 'Product name and asking price are required.' });
+  }
+  const ask = Number(askingPrice);
+  const low = Math.min(ask, Number(lowestPrice) || ask);
+
+  const product = {
+    id: `prod-${Date.now()}-${crypto.randomInt(100, 999)}`,
+    name: String(name).trim(),
+    askingPrice: ask,
+    lowestPrice: low,
+    sizes: String(sizes || '').trim(),
+    colors: String(colors || '').trim(),
+    imageUrl: String(imageUrl || '').trim(),
+    details: String(details || '').trim(),
+  };
+
+  db.products.push(product);
+  saveData();
+  res.json({ success: true, product });
+});
+
+app.put('/api/products/:id', (req, res) => {
+  const idx = db.products.findIndex((p) => p.id === req.params.id);
+  if (idx === -1) return res.status(404).json({ error: 'Product not found.' });
+
+  const { name, askingPrice, lowestPrice, sizes, colors, imageUrl, details } = req.body || {};
+  const ask = askingPrice !== undefined ? Number(askingPrice) : db.products[idx].askingPrice;
+  const low =
+    lowestPrice !== undefined ? Math.min(ask, Number(lowestPrice)) : db.products[idx].lowestPrice;
+
+  db.products[idx] = {
+    ...db.products[idx],
+    name: name !== undefined ? String(name).trim() : db.products[idx].name,
+    askingPrice: ask,
+    lowestPrice: low,
+    sizes: sizes !== undefined ? String(sizes).trim() : db.products[idx].sizes,
+    colors: colors !== undefined ? String(colors).trim() : db.products[idx].colors,
+    imageUrl: imageUrl !== undefined ? String(imageUrl).trim() : db.products[idx].imageUrl,
+    details: details !== undefined ? String(details).trim() : db.products[idx].details,
+  };
+
+  saveData();
+  res.json({ success: true, product: db.products[idx] });
+});
+
+app.delete('/api/products/:id', (req, res) => {
+  const before = db.products.length;
+  db.products = db.products.filter((p) => p.id !== req.params.id);
+  if (db.products.length === before) {
+    return res.status(404).json({ error: 'Product not found.' });
+  }
+  saveData();
+  res.json({ success: true });
+});
+
+// Orders Actions
+app.post('/api/orders/:id/steadfast', async (req, res) => {
+  const order = db.orders.find((o) => o.id === req.params.id);
+  if (!order) return res.status(404).json({ error: 'Order not found.' });
+
+  try {
+    const result = await sendOrderToSteadfast(order);
+    res.json({ success: true, order, steadfast: result });
+  } catch (err) {
+    res.status(400).json({
+      success: false,
+      error: err.response?.data?.message || err.message || 'Steadfast API error',
+    });
+  }
+});
+
+app.patch('/api/orders/:id/status', (req, res) => {
+  const order = db.orders.find((o) => o.id === req.params.id);
+  if (!order) return res.status(404).json({ error: 'Order not found.' });
+
+  const { status } = req.body || {};
+  if (status) {
+    order.status = String(status);
+    saveData();
+  }
+  res.json({ success: true, order });
+});
+
+app.delete('/api/orders/:id', (req, res) => {
+  const before = db.orders.length;
+  db.orders = db.orders.filter((o) => o.id !== req.params.id);
+  if (db.orders.length === before) {
+    return res.status(404).json({ error: 'Order not found.' });
+  }
+  saveData();
+  res.json({ success: true });
+});
+
+// Built-in Live AI Chat Simulator for Testing from Dashboard
+app.post('/api/test-ai', async (req, res) => {
+  const { message, senderId = 'dashboard-tester' } = req.body || {};
+  if (!message) return res.status(400).json({ error: 'Message is required.' });
+
+  addChatLog({
+    channel: 'messenger',
+    senderId,
+    senderName: 'Test Customer',
+    direction: 'in',
+    message,
+  });
+
+  const session = getOrCreateSession('messenger', senderId);
+  appendSessionHistory(session, 'user', message);
+
+  try {
+    const aiResult = await generateAiSalesReply({
+      channel: 'messenger',
+      senderId,
+      userText: message,
+    });
+    const meta = await handleAiAction(aiResult, 'messenger', senderId);
+    const imageUrls = getProductImagesToSend(aiResult.sendProductImages);
+
+    appendSessionHistory(session, 'model', aiResult.replyText);
+    addChatLog({
+      channel: 'messenger',
+      senderId,
+      senderName: 'Test Customer',
+      direction: 'out',
+      message: aiResult.replyText,
+      imageUrl: imageUrls[0] || null,
+      meta,
+    });
+
+    res.json({ success: true, aiResult, imageUrls, meta });
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+// Fallback to SPA
+app.get('*', (req, res) => {
+  res.sendFile(path.join(__dirname, 'public', 'index.html'));
+});
+
+app.listen(PORT, () => {
+  console.log(`BABUTA AI Pro server running on http://localhost:${PORT}`);
+});

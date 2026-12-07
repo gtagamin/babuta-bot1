@@ -1,0 +1,802 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>BABUTA AI Pro — Omnichannel Sales &amp; Courier Dashboard</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          colors: {
+            slate: {
+              950: '#090d16',
+            },
+          },
+        },
+      },
+    };
+  </script>
+  <style>
+    body { font-family: 'Inter', system-ui, -apple-system, sans-serif; }
+    .toggle-checkbox:checked { right: 0; border-color: #10b981; }
+    .toggle-checkbox:checked + .toggle-label { background-color: #10b981; }
+    ::-webkit-scrollbar { width: 6px; height: 6px; }
+    ::-webkit-scrollbar-track { background: #0f172a; }
+    ::-webkit-scrollbar-thumb { background: #334155; border-radius: 9999px; }
+  </style>
+</head>
+<body class="bg-slate-950 text-slate-100 min-h-screen flex flex-col">
+
+  <!-- Toast Notification -->
+  <div id="toast" class="fixed bottom-5 right-5 z-50 hidden max-w-md px-4 py-3 rounded-xl shadow-2xl border text-sm font-medium transition-all"></div>
+
+  <!-- Top Navigation & Master Toggles -->
+  <header class="sticky top-0 z-30 bg-slate-900/95 backdrop-blur border-b border-slate-800">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 py-3 flex flex-wrap items-center justify-between gap-4">
+      <div class="flex items-center gap-3">
+        <div class="w-10 h-10 rounded-xl bg-gradient-to-br from-emerald-500 to-teal-600 flex items-center justify-center font-black text-white text-lg shadow-lg shadow-emerald-500/20">
+          B
+        </div>
+        <div>
+          <div class="flex items-center gap-2">
+            <h1 class="text-lg font-bold tracking-tight text-white">BABUTA AI Pro</h1>
+            <span class="px-2 py-0.5 text-[11px] font-semibold rounded-full bg-emerald-500/15 text-emerald-400 border border-emerald-500/30">
+              Gemini 2.5 Flash
+            </span>
+          </div>
+          <p class="text-xs text-slate-400">Omnichannel AI Sales, Bargaining &amp; Steadfast Courier Hub</p>
+        </div>
+      </div>
+
+      <div class="flex flex-wrap items-center gap-3 sm:gap-5">
+        <!-- Master Toggle: AI Reply ON -->
+        <label class="flex items-center gap-2 cursor-pointer select-none bg-slate-800/70 px-3 py-1.5 rounded-lg border border-slate-700/70">
+          <span class="text-xs font-medium text-slate-200">AI Reply ON</span>
+          <input id="toggleAiReply" type="checkbox" class="sr-only peer" />
+          <div class="w-9 h-5 bg-slate-700 rounded-full peer peer-checked:bg-emerald-500 relative transition-colors after:content-[''] after:absolute after:top-0.5 after:left-0.5 after:bg-white after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:after:translate-x-4"></div>
+        </label>
+
+        <!-- Master Toggle: Comment Reply ON -->
+        <label class="flex items-center gap-2 cursor-pointer select-none bg-slate-800/70 px-3 py-1.5 rounded-lg border border-slate-700/70">
+          <span class="text-xs font-medium text-slate-200">Comment Reply ON</span>
+          <input id="toggleCommentReply" type="checkbox" class="sr-only peer" />
+          <div class="w-9 h-5 bg-slate-700 rounded-full peer peer-checked:bg-emerald-500 relative transition-colors after:content-[''] after:absolute after:top-0.5 after:left-0.5 after:bg-white after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:after:translate-x-4"></div>
+        </label>
+
+        <!-- Master Toggle: Auto Steadfast -->
+        <label class="flex items-center gap-2 cursor-pointer select-none bg-slate-800/70 px-3 py-1.5 rounded-lg border border-slate-700/70">
+          <span class="text-xs font-medium text-slate-200">Auto Steadfast</span>
+          <input id="toggleAutoSteadfast" type="checkbox" class="sr-only peer" />
+          <div class="w-9 h-5 bg-slate-700 rounded-full peer peer-checked:bg-sky-500 relative transition-colors after:content-[''] after:absolute after:top-0.5 after:left-0.5 after:bg-white after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:after:translate-x-4"></div>
+        </label>
+
+        <button
+          id="btnSaveAll"
+          onclick="saveAllSettings()"
+          class="px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 active:bg-emerald-700 text-white text-xs sm:text-sm font-semibold shadow-lg shadow-emerald-600/20 transition flex items-center gap-1.5"
+        >
+          <span>Save All</span>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- Main Content -->
+  <main class="max-w-7xl w-full mx-auto px-4 sm:px-6 py-6 flex-1 space-y-6">
+
+    <!-- Stats Row -->
+    <section class="grid grid-cols-2 lg:grid-cols-4 gap-4">
+      <div class="bg-slate-900 border border-slate-800 rounded-xl p-4">
+        <p class="text-xs text-slate-400">Total Orders</p>
+        <p id="statTotalOrders" class="text-2xl font-bold text-white mt-1">0</p>
+      </div>
+      <div class="bg-slate-900 border border-slate-800 rounded-xl p-4">
+        <p class="text-xs text-slate-400">Active COD Value</p>
+        <p id="statCodValue" class="text-2xl font-bold text-emerald-400 mt-1">৳0</p>
+      </div>
+      <div class="bg-slate-900 border border-slate-800 rounded-xl p-4">
+        <p class="text-xs text-slate-400">Sent to Steadfast</p>
+        <p id="statSteadfast" class="text-2xl font-bold text-sky-400 mt-1">0</p>
+      </div>
+      <div class="bg-slate-900 border border-slate-800 rounded-xl p-4">
+        <p class="text-xs text-slate-400">Active Products</p>
+        <p id="statProducts" class="text-2xl font-bold text-amber-400 mt-1">0</p>
+      </div>
+    </section>
+
+    <!-- Tabs Bar -->
+    <nav class="flex flex-wrap gap-2 border-b border-slate-800 pb-3">
+      <button onclick="switchTab('orders')" id="tabBtn-orders" class="tab-btn px-4 py-2 rounded-lg text-sm font-semibold transition">
+        Orders
+      </button>
+      <button onclick="switchTab('products')" id="tabBtn-products" class="tab-btn px-4 py-2 rounded-lg text-sm font-semibold transition">
+        Products &amp; Bargaining
+      </button>
+      <button onclick="switchTab('settings')" id="tabBtn-settings" class="tab-btn px-4 py-2 rounded-lg text-sm font-semibold transition">
+        API, Steadfast &amp; Delivery
+      </button>
+      <button onclick="switchTab('logs')" id="tabBtn-logs" class="tab-btn px-4 py-2 rounded-lg text-sm font-semibold transition">
+        Live Chat Logs
+      </button>
+    </nav>
+
+    <!-- TAB 1: ORDERS -->
+    <section id="tab-orders" class="tab-panel space-y-4">
+      <div class="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h2 class="text-base font-bold text-white">Captured Orders &amp; Steadfast Dispatch</h2>
+          <p class="text-xs text-slate-400">Orders confirmed via Messenger, Instagram, or WhatsApp appear here automatically.</p>
+        </div>
+        <button onclick="loadState()" class="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-medium text-slate-200 border border-slate-700">
+          Refresh Orders
+        </button>
+      </div>
+
+      <div class="bg-slate-900 border border-slate-800 rounded-xl overflow-hidden">
+        <div class="overflow-x-auto">
+          <table class="w-full text-left border-collapse text-sm">
+            <thead>
+              <tr class="bg-slate-800/70 text-slate-300 text-xs uppercase tracking-wider border-b border-slate-800">
+                <th class="py-3 px-4">Order ID / Time</th>
+                <th class="py-3 px-4">Customer &amp; Phone</th>
+                <th class="py-3 px-4">Address</th>
+                <th class="py-3 px-4">Product / Size / Color</th>
+                <th class="py-3 px-4">Total COD</th>
+                <th class="py-3 px-4">Status</th>
+                <th class="py-3 px-4 text-right">Steadfast Courier</th>
+              </tr>
+            </thead>
+            <tbody id="ordersTableBody" class="divide-y divide-slate-800/80">
+              <tr>
+                <td colspan="7" class="py-10 text-center text-slate-500 text-sm">No orders captured yet.</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 2: PRODUCTS & BARGAINING -->
+    <section id="tab-products" class="tab-panel hidden space-y-6">
+      <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
+        <!-- Product Form -->
+        <div class="bg-slate-900 border border-slate-800 rounded-xl p-5 space-y-4 h-fit">
+          <div class="flex items-center justify-between">
+            <h2 id="productFormTitle" class="text-base font-bold text-white">Add New Product</h2>
+            <button id="btnCancelEdit" onclick="resetProductForm()" class="hidden text-xs text-slate-400 hover:text-white">
+              Cancel Edit
+            </button>
+          </div>
+
+          <input type="hidden" id="prodId" />
+
+          <div>
+            <label class="block text-xs text-slate-400 mb-1">Product Name *</label>
+            <input id="prodName" type="text" placeholder="e.g. BABUTA Sherpa Baby Wrap Blanket" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-sm text-white focus:outline-none focus:border-emerald-500" />
+          </div>
+
+          <div class="grid grid-cols-2 gap-3">
+            <div>
+              <label class="block text-xs text-slate-400 mb-1">Asking Price (BDT) *</label>
+              <input id="prodAsking" type="number" min="0" placeholder="850" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-sm text-white focus:outline-none focus:border-emerald-500" />
+            </div>
+            <div>
+              <label class="block text-xs text-amber-400 mb-1">Lowest Price Floor (BDT) *</label>
+              <input id="prodLowest" type="number" min="0" placeholder="750" class="w-full bg-slate-950 border border-amber-500/40 rounded-lg px-3 py-2 text-sm text-white focus:outline-none focus:border-amber-400" />
+            </div>
+          </div>
+
+          <div class="grid grid-cols-2 gap-3">
+            <div>
+              <label class="block text-xs text-slate-400 mb-1">Sizes</label>
+              <input id="prodSizes" type="text" placeholder="0-12 Months" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-sm text-white focus:outline-none focus:border-emerald-500" />
+            </div>
+            <div>
+              <label class="block text-xs text-slate-400 mb-1">Colors</label>
+              <input id="prodColors" type="text" placeholder="Red, Pink, Sky Blue" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-sm text-white focus:outline-none focus:border-emerald-500" />
+            </div>
+          </div>
+
+          <div>
+            <label class="block text-xs text-slate-400 mb-1">Product Image URL (for auto photo sending)</label>
+            <input id="prodImageUrl" type="url" placeholder="https://..." class="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-sm text-white focus:outline-none focus:border-emerald-500" />
+          </div>
+
+          <div>
+            <label class="block text-xs text-slate-400 mb-1">Real Material Specs &amp; Details (Bengali / English)</label>
+            <textarea id="prodDetails" rows="3" placeholder="৪৫০ টাকা গজের অরিজিনাল সফট শেরপা ফেব্রিক..." class="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-sm text-white focus:outline-none focus:border-emerald-500"></textarea>
+          </div>
+
+          <button onclick="saveProduct()" class="w-full py-2.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-sm font-semibold transition">
+            Save Product
+          </button>
+        </div>
+
+        <!-- Product List -->
+        <div class="lg:col-span-2 space-y-4">
+          <div class="flex items-center justify-between">
+            <h2 class="text-base font-bold text-white">BABUTA Product Catalog &amp; Bargaining Rules</h2>
+            <span class="text-xs text-slate-400">AI starts at Asking Price and never goes below Lowest Price</span>
+          </div>
+          <div id="productsList" class="grid grid-cols-1 md:grid-cols-2 gap-4"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 3: API, STEADFAST & DELIVERY -->
+    <section id="tab-settings" class="tab-panel hidden space-y-6">
+      <!-- Webhook Info Card -->
+      <div class="bg-slate-900 border border-emerald-500/30 rounded-xl p-5 space-y-4">
+        <div class="flex items-center justify-between">
+          <div>
+            <h2 class="text-base font-bold text-white">Meta Webhook Configuration</h2>
+            <p class="text-xs text-slate-400">Paste this Callback URL and Verify Token into your Meta App (Messenger, Page Feed Comments, Instagram, WhatsApp).</p>
+          </div>
+          <span class="px-2.5 py-1 text-xs font-semibold rounded-full bg-emerald-500/15 text-emerald-400">Ready</span>
+        </div>
+
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+          <div>
+            <label class="block text-xs text-slate-400 mb-1">Callback URL</label>
+            <div class="flex gap-2">
+              <input id="webhookUrlDisplay" type="text" readonly class="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-sm font-mono text-emerald-300" />
+              <button onclick="copyText('webhookUrlDisplay')" class="px-3 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-semibold text-white border border-slate-700">Copy</button>
+            </div>
+          </div>
+          <div>
+            <label class="block text-xs text-slate-400 mb-1">Verify Token</label>
+            <div class="flex gap-2">
+              <input id="setVerifyToken" type="text" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-sm font-mono text-white focus:outline-none focus:border-emerald-500" />
+              <button onclick="copyText('setVerifyToken')" class="px-3 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-semibold text-white border border-slate-700">Copy</button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+        <!-- AI & Social Tokens -->
+        <div class="bg-slate-900 border border-slate-800 rounded-xl p-5 space-y-4">
+          <h3 class="text-sm font-bold text-white uppercase tracking-wider">AI &amp; Omnichannel Credentials</h3>
+
+          <div>
+            <label class="block text-xs text-slate-400 mb-1">Google Gemini API Key (Gemini 2.5 Flash)</label>
+            <input id="setGeminiKey" type="password" autocomplete="off" placeholder="AIza..." class="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-sm font-mono text-white focus:outline-none focus:border-emerald-500" />
+          </div>
+
+          <div>
+            <label class="block text-xs text-slate-400 mb-1">Facebook Page Access Token (Messenger &amp; Comments)</label>
+            <input id="setFbToken" type="password" autocomplete="off" placeholder="EAA..." class="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-sm font-mono text-white focus:outline-none focus:border-emerald-500" />
+          </div>
+
+          <div>
+            <label class="block text-xs text-slate-400 mb-1">Instagram Access Token (Optional)</label>
+            <input id="setIgToken" type="password" autocomplete="off" placeholder="Optional — falls back to FB Page Token" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-sm font-mono text-white focus:outline-none focus:border-emerald-500" />
+          </div>
+
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label class="block text-xs text-slate-400 mb-1">WhatsApp Cloud API Token (Optional)</label>
+              <input id="setWaToken" type="password" autocomplete="off" placeholder="EAA..." class="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-sm font-mono text-white focus:outline-none focus:border-emerald-500" />
+            </div>
+            <div>
+              <label class="block text-xs text-slate-400 mb-1">WhatsApp Phone Number ID (Optional)</label>
+              <input id="setWaPhoneId" type="text" autocomplete="off" placeholder="e.g. 123456789012345" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-sm font-mono text-white focus:outline-none focus:border-emerald-500" />
+            </div>
+          </div>
+
+          <label class="inline-flex items-center gap-2 text-xs text-slate-400 cursor-pointer select-none pt-1">
+            <input type="checkbox" onchange="toggleSecretVisibility(this.checked)" class="rounded bg-slate-800 border-slate-700" />
+            Show API keys &amp; tokens
+          </label>
+        </div>
+
+        <!-- Steadfast & Delivery Settings -->
+        <div class="bg-slate-900 border border-slate-800 rounded-xl p-5 space-y-4">
+          <h3 class="text-sm font-bold text-white uppercase tracking-wider">Steadfast Courier &amp; Delivery Charges</h3>
+
+          <div>
+            <label class="block text-xs text-slate-400 mb-1">Steadfast API Key</label>
+            <input id="setSfApiKey" type="password" autocomplete="off" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-sm font-mono text-white focus:outline-none focus:border-sky-500" />
+          </div>
+
+          <div>
+            <label class="block text-xs text-slate-400 mb-1">Steadfast Secret Key</label>
+            <input id="setSfSecretKey" type="password" autocomplete="off" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-sm font-mono text-white focus:outline-none focus:border-sky-500" />
+          </div>
+
+          <div class="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-2">
+            <div>
+              <label class="block text-xs text-slate-400 mb-1">Dhaka Delivery (BDT)</label>
+              <input id="setDhakaFee" type="number" min="0" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-sm text-white focus:outline-none focus:border-emerald-500" />
+            </div>
+            <div>
+              <label class="block text-xs text-slate-400 mb-1">Outside Dhaka (BDT)</label>
+              <input id="setOutsideFee" type="number" min="0" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-sm text-white focus:outline-none focus:border-emerald-500" />
+            </div>
+            <div>
+              <label class="block text-xs text-slate-400 mb-1">Auto Follow-up (Mins)</label>
+              <input id="setFollowUpMins" type="number" min="0" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-sm text-white focus:outline-none focus:border-emerald-500" />
+            </div>
+          </div>
+
+          <div class="pt-3 flex justify-end">
+            <button onclick="saveAllSettings()" class="px-5 py-2.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-sm font-semibold transition">
+              Save All Settings
+            </button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 4: LIVE CHAT LOGS -->
+    <section id="tab-logs" class="tab-panel hidden space-y-4">
+      <!-- Live AI Test Bar -->
+      <div class="bg-slate-900 border border-slate-800 rounded-xl p-4 space-y-3">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h2 class="text-sm font-bold text-white">Live AI Sales &amp; Bargaining Simulator</h2>
+            <p class="text-xs text-slate-400">Test Bengali/Banglish replies, bargaining floor, and automatic order capture right here.</p>
+          </div>
+          <button onclick="loadState()" class="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-medium text-slate-200 border border-slate-700">
+            Refresh Feed
+          </button>
+        </div>
+        <form onsubmit="sendTestMessage(event)" class="flex gap-2">
+          <input id="testChatInput" type="text" placeholder="Type a customer message, e.g. 'Sherpa blanket er dam koto? 700 e dewa jabe?'" class="flex-1 bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-sm text-white focus:outline-none focus:border-emerald-500" />
+          <button id="btnSendTest" type="submit" class="px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-sm font-semibold transition">
+            Send Test
+          </button>
+        </form>
+      </div>
+
+      <!-- Chat Feed -->
+      <div class="bg-slate-900 border border-slate-800 rounded-xl p-4">
+        <div id="chatLogsContainer" class="space-y-3 max-h-[600px] overflow-y-auto pr-1">
+          <p class="text-center text-slate-500 text-sm py-8">No chat logs yet.</p>
+        </div>
+      </div>
+    </section>
+
+  </main>
+
+  <script>
+    let appState = { settings: {}, products: [], orders: [], chatLogs: [], stats: {} };
+    let currentTab = 'orders';
+
+    function showToast(msg, type = 'success') {
+      const el = document.getElementById('toast');
+      el.textContent = msg;
+      el.className = 'fixed bottom-5 right-5 z-50 max-w-md px-4 py-3 rounded-xl shadow-2xl border text-sm font-medium transition-all ' +
+        (type === 'error'
+          ? 'bg-rose-950/95 border-rose-500/50 text-rose-200'
+          : 'bg-emerald-950/95 border-emerald-500/50 text-emerald-200');
+      el.classList.remove('hidden');
+      clearTimeout(window.__toastTimer);
+      window.__toastTimer = setTimeout(() => el.classList.add('hidden'), 3500);
+    }
+
+    function escapeHtml(str) {
+      return String(str || '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;');
+    }
+
+    function formatTime(iso) {
+      if (!iso) return '-';
+      const d = new Date(iso);
+      return d.toLocaleString('en-GB', {
+        day: '2-digit',
+        month: 'short',
+        hour: '2-digit',
+        minute: '2-digit',
+      });
+    }
+
+    function switchTab(tab) {
+      currentTab = tab;
+      document.querySelectorAll('.tab-panel').forEach((p) => p.classList.add('hidden'));
+      document.getElementById('tab-' + tab).classList.remove('hidden');
+
+      document.querySelectorAll('.tab-btn').forEach((b) => {
+        b.className = 'tab-btn px-4 py-2 rounded-lg text-sm font-semibold transition text-slate-400 hover:text-white hover:bg-slate-800/70';
+      });
+      document.getElementById('tabBtn-' + tab).className =
+        'tab-btn px-4 py-2 rounded-lg text-sm font-semibold transition bg-emerald-600/20 text-emerald-400 border border-emerald-500/30';
+    }
+
+    function copyText(inputId) {
+      const el = document.getElementById(inputId);
+      navigator.clipboard.writeText(el.value).then(() => showToast('Copied to clipboard!'));
+    }
+
+    function toggleSecretVisibility(show) {
+      ['setGeminiKey', 'setFbToken', 'setIgToken', 'setWaToken', 'setSfApiKey', 'setSfSecretKey'].forEach((id) => {
+        document.getElementById(id).type = show ? 'text' : 'password';
+      });
+    }
+
+    async function loadState(silent = false) {
+      try {
+        const res = await fetch('/api/state');
+        appState = await res.json();
+        renderAll();
+      } catch (err) {
+        if (!silent) showToast('Failed to load server state', 'error');
+      }
+    }
+
+    function renderAll() {
+      const s = appState.settings || {};
+      const st = appState.stats || {};
+
+      // Stats
+      document.getElementById('statTotalOrders').textContent = st.totalOrders ?? 0;
+      document.getElementById('statCodValue').textContent = '৳' + (st.confirmedCod ?? 0).toLocaleString();
+      document.getElementById('statSteadfast').textContent = st.sentToSteadfast ?? 0;
+      document.getElementById('statProducts').textContent = st.activeProducts ?? 0;
+
+      // Top toggles
+      document.getElementById('toggleAiReply').checked = Boolean(s.aiReplyEnabled);
+      document.getElementById('toggleCommentReply').checked = Boolean(s.commentReplyEnabled);
+      document.getElementById('toggleAutoSteadfast').checked = Boolean(s.autoSteadfast);
+
+      // Webhook & Settings (only overwrite if user isn't actively typing in settings tab)
+      document.getElementById('webhookUrlDisplay').value = window.location.origin + '/webhook';
+      if (document.activeElement?.closest('#tab-settings') == null) {
+        document.getElementById('setVerifyToken').value = s.verifyToken || 'babuta_secret_2026';
+        document.getElementById('setGeminiKey').value = s.geminiApiKey || '';
+        document.getElementById('setFbToken').value = s.fbPageToken || '';
+        document.getElementById('setIgToken').value = s.igAccessToken || '';
+        document.getElementById('setWaToken').value = s.waAccessToken || '';
+        document.getElementById('setWaPhoneId').value = s.waPhoneNumberId || '';
+        document.getElementById('setSfApiKey').value = s.steadfastApiKey || '';
+        document.getElementById('setSfSecretKey').value = s.steadfastSecretKey || '';
+        document.getElementById('setDhakaFee').value = s.dhakaDeliveryCharge ?? 70;
+        document.getElementById('setOutsideFee').value = s.outsideDhakaDeliveryCharge ?? 130;
+        document.getElementById('setFollowUpMins').value = s.followUpMinutes ?? 30;
+      }
+
+      renderOrders();
+      renderProducts();
+      renderChatLogs();
+    }
+
+    function renderOrders() {
+      const tbody = document.getElementById('ordersTableBody');
+      const orders = appState.orders || [];
+      if (orders.length === 0) {
+        tbody.innerHTML = '<tr><td colspan="7" class="py-10 text-center text-slate-500 text-sm">No orders captured yet.</td></tr>';
+        return;
+      }
+
+      tbody.innerHTML = orders
+        .map((o) => {
+          const statusColor =
+            o.status === 'Sent to Steadfast'
+              ? 'bg-sky-500/15 text-sky-300 border-sky-500/30'
+              : o.status === 'Cancelled'
+              ? 'bg-rose-500/15 text-rose-300 border-rose-500/30'
+              : 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30';
+
+          const sfCell = o.steadfastConsignmentId
+            ? `<div class="text-right">
+                 <span class="inline-block px-2.5 py-1 rounded-lg bg-sky-500/15 border border-sky-500/30 text-sky-300 font-mono text-xs font-semibold">
+                   CID: ${escapeHtml(o.steadfastConsignmentId)}
+                 </span>
+                 ${o.steadfastTrackingCode ? `<div class="text-[11px] text-slate-400 mt-1">Track: ${escapeHtml(o.steadfastTrackingCode)}</div>` : ''}
+               </div>`
+            : `<div class="flex items-center justify-end gap-2">
+                 <button onclick="sendToSteadfast('${o.id}', this)" class="px-3 py-1.5 rounded-lg bg-sky-600 hover:bg-sky-500 text-white text-xs font-semibold transition">
+                   Send to Steadfast
+                 </button>
+                 <button onclick="deleteOrder('${o.id}')" title="Delete Order" class="px-2 py-1.5 rounded-lg bg-slate-800 hover:bg-rose-900/60 text-slate-400 hover:text-rose-300 text-xs">
+                   ✕
+                 </button>
+               </div>`;
+
+          return `
+            <tr class="hover:bg-slate-800/30 transition">
+              <td class="py-3 px-4 align-top">
+                <div class="font-mono font-bold text-white">${escapeHtml(o.id)}</div>
+                <div class="text-[11px] text-slate-400 mt-0.5">${formatTime(o.createdAt)}</div>
+                <span class="inline-block mt-1 px-1.5 py-0.5 text-[10px] uppercase rounded bg-slate-800 text-slate-400">${escapeHtml(o.channel || 'messenger')}</span>
+              </td>
+              <td class="py-3 px-4 align-top">
+                <div class="font-semibold text-slate-100">${escapeHtml(o.customerName)}</div>
+                <div class="text-xs font-mono text-emerald-400 mt-0.5">${escapeHtml(o.phone)}</div>
+              </td>
+              <td class="py-3 px-4 align-top max-w-[220px]">
+                <div class="text-xs text-slate-300 leading-relaxed">${escapeHtml(o.address)}</div>
+                <div class="text-[11px] text-slate-500 mt-0.5">${o.deliveryZone === 'dhaka' ? 'Inside Dhaka' : 'Outside Dhaka'}</div>
+              </td>
+              <td class="py-3 px-4 align-top">
+                <div class="font-medium text-slate-200 text-xs">${escapeHtml(o.productName)} ${o.quantity > 1 ? `× ${o.quantity}` : ''}</div>
+                <div class="text-[11px] text-slate-400 mt-0.5">
+                  ${o.size ? `Size: ${escapeHtml(o.size)}` : ''} ${o.color ? `• Color: ${escapeHtml(o.color)}` : ''}
+                </div>
+              </td>
+              <td class="py-3 px-4 align-top">
+                <div class="font-bold text-emerald-400">৳${Number(o.totalCod || 0).toLocaleString()}</div>
+                <div class="text-[11px] text-slate-400">৳${o.productPrice} + ৳${o.deliveryCharge} del.</div>
+              </td>
+              <td class="py-3 px-4 align-top">
+                <span class="inline-block px-2.5 py-1 rounded-full text-xs font-semibold border ${statusColor}">
+                  ${escapeHtml(o.status)}
+                </span>
+              </td>
+              <td class="py-3 px-4 align-top">${sfCell}</td>
+            </tr>
+          `;
+        })
+        .join('');
+    }
+
+    function renderProducts() {
+      const container = document.getElementById('productsList');
+      const products = appState.products || [];
+      if (products.length === 0) {
+        container.innerHTML = '<div class="col-span-2 text-center text-slate-500 py-8">No products added yet.</div>';
+        return;
+      }
+
+      container.innerHTML = products
+        .map(
+          (p) => `
+        <div class="bg-slate-900 border border-slate-800 rounded-xl p-4 flex flex-col justify-between gap-3">
+          <div class="space-y-2">
+            <div class="flex items-start justify-between gap-2">
+              <h3 class="font-bold text-white text-sm leading-snug">${escapeHtml(p.name)}</h3>
+              <div class="flex gap-1.5 shrink-0">
+                <button onclick="editProduct('${p.id}')" class="px-2.5 py-1 rounded-md bg-slate-800 hover:bg-slate-700 text-xs text-slate-200">Edit</button>
+                <button onclick="deleteProduct('${p.id}')" class="px-2.5 py-1 rounded-md bg-rose-950/60 hover:bg-rose-900 text-xs text-rose-300">Delete</button>
+              </div>
+            </div>
+
+            <div class="flex items-center gap-2 text-xs">
+              <span class="px-2.5 py-1 rounded-lg bg-emerald-500/15 text-emerald-300 font-semibold border border-emerald-500/20">
+                Asking: ৳${p.askingPrice}
+              </span>
+              <span class="text-slate-500">→</span>
+              <span class="px-2.5 py-1 rounded-lg bg-amber-500/15 text-amber-300 font-semibold border border-amber-500/20">
+                Floor: ৳${p.lowestPrice}
+              </span>
+            </div>
+
+            <div class="text-xs text-slate-400 space-y-1 pt-1">
+              <div><span class="text-slate-500">Sizes:</span> ${escapeHtml(p.sizes || '-')}</div>
+              <div><span class="text-slate-500">Colors:</span> ${escapeHtml(p.colors || '-')}</div>
+              <div class="text-slate-300 pt-1 leading-relaxed">${escapeHtml(p.details || '')}</div>
+            </div>
+
+            ${
+              p.imageUrl
+                ? `<div class="pt-2"><img src="${escapeHtml(p.imageUrl)}" alt="${escapeHtml(p.name)}" class="w-full h-32 object-cover rounded-lg border border-slate-800" /></div>`
+                : `<div class="text-[11px] text-slate-500 italic pt-1">No photo URL set yet</div>`
+            }
+          </div>
+        </div>
+      `
+        )
+        .join('');
+    }
+
+    function renderChatLogs() {
+      const container = document.getElementById('chatLogsContainer');
+      const logs = appState.chatLogs || [];
+      if (logs.length === 0) {
+        container.innerHTML = '<p class="text-center text-slate-500 text-sm py-8">No chat logs yet. Send a test message above or message your Facebook Page!</p>';
+        return;
+      }
+
+      container.innerHTML = logs
+        .map((log) => {
+          const isOut = log.direction === 'out';
+          const channelColors = {
+            messenger: 'bg-blue-500/15 text-blue-300',
+            fb_comment: 'bg-indigo-500/15 text-indigo-300',
+            instagram: 'bg-pink-500/15 text-pink-300',
+            whatsapp: 'bg-emerald-500/15 text-emerald-300',
+          };
+          const chBadge = channelColors[log.channel] || 'bg-slate-800 text-slate-300';
+
+          return `
+            <div class="p-3.5 rounded-xl border ${isOut ? 'bg-emerald-950/20 border-emerald-500/20 ml-4 sm:ml-10' : 'bg-slate-950 border-slate-800 mr-4 sm:mr-10'}">
+              <div class="flex flex-wrap items-center justify-between gap-2 mb-1.5">
+                <div class="flex items-center gap-2 text-xs">
+                  <span class="px-2 py-0.5 rounded font-semibold uppercase text-[10px] ${chBadge}">${escapeHtml(log.channel)}</span>
+                  <span class="font-semibold ${isOut ? 'text-emerald-400' : 'text-slate-200'}">
+                    ${isOut ? 'BABUTA AI' : escapeHtml(log.senderName || log.senderId)}
+                  </span>
+                  ${log.meta?.orderId ? `<span class="px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-300 font-mono text-[10px]">Order ${escapeHtml(log.meta.orderId)}</span>` : ''}
+                  ${log.meta?.type === 'auto_followup' ? `<span class="px-2 py-0.5 rounded bg-amber-500/20 text-amber-300 text-[10px]">Auto Follow-up</span>` : ''}
+                </div>
+                <span class="text-[11px] text-slate-500">${formatTime(log.timestamp)}</span>
+              </div>
+              <p class="text-sm text-slate-200 whitespace-pre-wrap leading-relaxed">${escapeHtml(log.message)}</p>
+              ${log.imageUrl ? `<img src="${escapeHtml(log.imageUrl)}" class="mt-2 max-h-40 rounded-lg border border-slate-800" />` : ''}
+            </div>
+          `;
+        })
+        .join('');
+    }
+
+    async function saveAllSettings() {
+      const payload = {
+        aiReplyEnabled: document.getElementById('toggleAiReply').checked,
+        commentReplyEnabled: document.getElementById('toggleCommentReply').checked,
+        autoSteadfast: document.getElementById('toggleAutoSteadfast').checked,
+        verifyToken: document.getElementById('setVerifyToken').value,
+        geminiApiKey: document.getElementById('setGeminiKey').value,
+        fbPageToken: document.getElementById('setFbToken').value,
+        igAccessToken: document.getElementById('setIgToken').value,
+        waAccessToken: document.getElementById('setWaToken').value,
+        waPhoneNumberId: document.getElementById('setWaPhoneId').value,
+        steadfastApiKey: document.getElementById('setSfApiKey').value,
+        steadfastSecretKey: document.getElementById('setSfSecretKey').value,
+        dhakaDeliveryCharge: Number(document.getElementById('setDhakaFee').value) || 70,
+        outsideDhakaDeliveryCharge: Number(document.getElementById('setOutsideFee').value) || 130,
+        followUpMinutes: Number(document.getElementById('setFollowUpMins').value) || 30,
+      };
+
+      try {
+        const res = await fetch('/api/settings', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload),
+        });
+        if (!res.ok) throw new Error('Save failed');
+        showToast('All settings & toggles saved!');
+        loadState(true);
+      } catch (err) {
+        showToast('Error saving settings: ' + err.message, 'error');
+      }
+    }
+
+    function editProduct(id) {
+      const p = (appState.products || []).find((x) => x.id === id);
+      if (!p) return;
+      document.getElementById('prodId').value = p.id;
+      document.getElementById('prodName').value = p.name;
+      document.getElementById('prodAsking').value = p.askingPrice;
+      document.getElementById('prodLowest').value = p.lowestPrice;
+      document.getElementById('prodSizes').value = p.sizes || '';
+      document.getElementById('prodColors').value = p.colors || '';
+      document.getElementById('prodImageUrl').value = p.imageUrl || '';
+      document.getElementById('prodDetails').value = p.details || '';
+      document.getElementById('productFormTitle').textContent = 'Edit Product';
+      document.getElementById('btnCancelEdit').classList.remove('hidden');
+    }
+
+    function resetProductForm() {
+      document.getElementById('prodId').value = '';
+      document.getElementById('prodName').value = '';
+      document.getElementById('prodAsking').value = '';
+      document.getElementById('prodLowest').value = '';
+      document.getElementById('prodSizes').value = '';
+      document.getElementById('prodColors').value = '';
+      document.getElementById('prodImageUrl').value = '';
+      document.getElementById('prodDetails').value = '';
+      document.getElementById('productFormTitle').textContent = 'Add New Product';
+      document.getElementById('btnCancelEdit').classList.add('hidden');
+    }
+
+    async function saveProduct() {
+      const id = document.getElementById('prodId').value;
+      const payload = {
+        name: document.getElementById('prodName').value.trim(),
+        askingPrice: Number(document.getElementById('prodAsking').value),
+        lowestPrice: Number(document.getElementById('prodLowest').value),
+        sizes: document.getElementById('prodSizes').value.trim(),
+        colors: document.getElementById('prodColors').value.trim(),
+        imageUrl: document.getElementById('prodImageUrl').value.trim(),
+        details: document.getElementById('prodDetails').value.trim(),
+      };
+
+      if (!payload.name || !payload.askingPrice) {
+        return showToast('Product name and asking price are required.', 'error');
+      }
+
+      const url = id ? '/api/products/' + id : '/api/products';
+      const method = id ? 'PUT' : 'POST';
+
+      try {
+        const res = await fetch(url, {
+          method,
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload),
+        });
+        if (!res.ok) throw new Error('Failed to save product');
+        resetProductForm();
+        showToast(id ? 'Product updated!' : 'Product added!');
+        loadState(true);
+      } catch (err) {
+        showToast(err.message, 'error');
+      }
+    }
+
+    async function deleteProduct(id) {
+      if (!confirm('Delete this product?')) return;
+      try {
+        const res = await fetch('/api/products/' + id, { method: 'DELETE' });
+        if (!res.ok) throw new Error('Delete failed');
+        showToast('Product deleted');
+        loadState(true);
+      } catch (err) {
+        showToast(err.message, 'error');
+      }
+    }
+
+    async function sendToSteadfast(orderId, btnEl) {
+      const orig = btnEl.textContent;
+      btnEl.disabled = true;
+      btnEl.textContent = 'Sending...';
+      try {
+        const res = await fetch('/api/orders/' + orderId + '/steadfast', { method: 'POST' });
+        const data = await res.json();
+        if (!res.ok || !data.success) {
+          throw new Error(data.error || 'Steadfast API failed');
+        }
+        showToast(`Sent to Steadfast! Consignment ID: ${data.steadfast.consignmentId}`);
+        loadState(true);
+      } catch (err) {
+        showToast(err.message, 'error');
+        btnEl.disabled = false;
+        btnEl.textContent = orig;
+      }
+    }
+
+    async function deleteOrder(orderId) {
+      if (!confirm('Delete order ' + orderId + '?')) return;
+      await fetch('/api/orders/' + orderId, { method: 'DELETE' });
+      showToast('Order deleted');
+      loadState(true);
+    }
+
+    async function sendTestMessage(e) {
+      e.preventDefault();
+      const input = document.getElementById('testChatInput');
+      const btn = document.getElementById('btnSendTest');
+      const message = input.value.trim();
+      if (!message) return;
+
+      btn.disabled = true;
+      btn.textContent = 'Thinking...';
+      try {
+        const res = await fetch('/api/test-ai', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ message }),
+        });
+        const data = await res.json();
+        if (!res.ok || !data.success) {
+          throw new Error(data.error || 'AI test failed');
+        }
+        input.value = '';
+        if (data.meta?.orderId) {
+          showToast(`AI captured order ${data.meta.orderId}! Check Orders tab.`);
+        }
+        loadState(true);
+      } catch (err) {
+        showToast(err.message, 'error');
+      } finally {
+        btn.disabled = false;
+        btn.textContent = 'Send Test';
+      }
+    }
+
+    // Initialize
+    switchTab('orders');
+    loadState();
+    setInterval(() => {
+      if (currentTab === 'logs' || currentTab === 'orders') {
+        loadState(true);
+      }
+    }, 6000);
+  </script>
+</body>
+</html>
