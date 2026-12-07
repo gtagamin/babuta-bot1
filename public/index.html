@@ -813,16 +813,68 @@
       renderTrainingRules();
     }
 
-    // ---- AI CALL AGENT LOGIC ----
-    function speakBangla(text) {
-      if (!callTtsEnabled || !('speechSynthesis' in window) || !text) return;
+    // ---- AI CALL AGENT LOGIC (HANDS-FREE CONTINUOUS BANGLA VOICE LOOP) ----
+    let handsFreeCallActive = false;
+
+    function speakBangla(text, autoListenAfter = true) {
+      if (!callTtsEnabled || !('speechSynthesis' in window) || !text) {
+        if (autoListenAfter && handsFreeCallActive) startListeningOnce();
+        return;
+      }
       try {
         window.speechSynthesis.cancel();
         const u = new SpeechSynthesisUtterance(text);
-        u.lang = 'bn-BD';
+        const voices = window.speechSynthesis.getVoices() || [];
+        const bnVoice = voices.find((v) => /bn[-_]/i.test(v.lang)) || voices.find((v) => /bengali|bangla/i.test(v.name));
+        if (bnVoice) u.voice = bnVoice;
+        u.lang = bnVoice ? bnVoice.lang : 'bn-BD';
         u.rate = 1.0;
+        u.onend = () => {
+          if (autoListenAfter && handsFreeCallActive) {
+            setTimeout(() => startListeningOnce(), 350);
+          }
+        };
         window.speechSynthesis.speak(u);
-      } catch {}
+      } catch {
+        if (autoListenAfter && handsFreeCallActive) startListeningOnce();
+      }
+    }
+
+    function startListeningOnce() {
+      const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+      if (!SR || !handsFreeCallActive || !selectedCallId) return;
+      if (speechRec) return;
+
+      const btn = document.getElementById('btnMicSpeak');
+      speechRec = new SR();
+      speechRec.lang = 'bn-BD';
+      speechRec.interimResults = false;
+      if (btn) btn.innerHTML = '<span class="text-emerald-600">● AI Listening...</span>';
+
+      speechRec.onresult = (ev) => {
+        const transcript = ev.results?.[0]?.[0]?.transcript || '';
+        speechRec = null;
+        if (btn) btn.innerHTML = '<span>🎤 Hands-Free ON</span>';
+        if (transcript) {
+          document.getElementById('callSpeechInput').value = transcript;
+          submitCallSpeechText();
+        } else if (handsFreeCallActive) {
+          setTimeout(() => startListeningOnce(), 400);
+        }
+      };
+      speechRec.onerror = () => {
+        speechRec = null;
+        if (btn) btn.innerHTML = '<span>🎤 Speak Bangla</span>';
+      };
+      speechRec.onend = () => {
+        speechRec = null;
+        if (btn && !handsFreeCallActive) btn.innerHTML = '<span>🎤 Speak Bangla</span>';
+      };
+      try {
+        speechRec.start();
+      } catch {
+        speechRec = null;
+      }
     }
 
     function toggleCallTts() {
@@ -972,10 +1024,11 @@
       const data = await res.json();
       if (data.success) {
         selectedCallId = ringing.id;
+        handsFreeCallActive = true;
         switchTab('calls');
-        showToast('Permission granted! BABUTA AI answered the call.');
+        showToast('Permission granted! Hands-free Bangla AI Call is LIVE.');
         await loadState(true);
-        if (data.greeting) speakBangla(data.greeting);
+        if (data.greeting) speakBangla(data.greeting, true);
       }
     }
 
@@ -990,9 +1043,13 @@
     }
 
     async function endActiveCall() {
+      handsFreeCallActive = false;
+      if (speechRec) { try { speechRec.stop(); } catch {} speechRec = null; }
       if (!selectedCallId) return;
       await fetch(`/api/calls/${selectedCallId}/end`, { method: 'POST' });
       if ('speechSynthesis' in window) window.speechSynthesis.cancel();
+      const btn = document.getElementById('btnMicSpeak');
+      if (btn) btn.innerHTML = '<span>🎤 Speak Bangla</span>';
       showToast('Call ended');
       loadState(true);
     }
@@ -1032,34 +1089,16 @@
       if (!SR) return showToast('Mic speech recognition requires Chrome/Edge browser', 'error');
 
       const btn = document.getElementById('btnMicSpeak');
-      if (speechRec) {
-        speechRec.stop();
-        speechRec = null;
+      if (handsFreeCallActive || speechRec) {
+        handsFreeCallActive = false;
+        if (speechRec) { try { speechRec.stop(); } catch {} speechRec = null; }
         btn.innerHTML = '<span>🎤 Speak Bangla</span>';
+        showToast('Hands-free mic paused');
         return;
       }
 
-      speechRec = new SR();
-      speechRec.lang = 'bn-BD';
-      speechRec.interimResults = false;
-      btn.innerHTML = '<span class="text-red-600">● Listening...</span>';
-
-      speechRec.onresult = (ev) => {
-        const transcript = ev.results?.[0]?.[0]?.transcript || '';
-        if (transcript) {
-          document.getElementById('callSpeechInput').value = transcript;
-          submitCallSpeechText();
-        }
-      };
-      speechRec.onerror = () => {
-        btn.innerHTML = '<span>🎤 Speak Bangla</span>';
-        speechRec = null;
-      };
-      speechRec.onend = () => {
-        btn.innerHTML = '<span>🎤 Speak Bangla</span>';
-        speechRec = null;
-      };
-      speechRec.start();
+      handsFreeCallActive = true;
+      startListeningOnce();
     }
 
     async function placeOrderAiCall(orderId) {
