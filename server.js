@@ -18,8 +18,8 @@ if (!fs.existsSync(UPLOADS_DIR)) {
   fs.mkdirSync(UPLOADS_DIR, { recursive: true });
 }
 
-app.use(express.json({ limit: '25mb' }));
-app.use(express.urlencoded({ extended: true, limit: '25mb' }));
+app.use(express.json({ limit: '50mb' }));
+app.use(express.urlencoded({ extended: true, limit: '50mb' }));
 app.use(express.static(path.join(__dirname, 'public')));
 
 // ============================================================================
@@ -84,25 +84,38 @@ function getDefaultData() {
       {
         id: 'prod-sherpa-wrap',
         name: 'BABUTA Sherpa Baby Wrap Blanket',
+        category: 'Baby Blanket',
+        stockStatus: 'In Stock',
         askingPrice: 850,
         lowestPrice: 750,
+        fabric: '৪৫০ টাকা গজের অরিজিনাল সফট শেরপা ফেব্রিক',
+        padding: 'মোটা জ্যাকেট প্যাডিং',
         sizes: '0-12 Months',
         colors: 'Red, Yellow, Sky Blue, Sea Green, Pink, Brown',
         imageUrl: '',
         images: [],
-        details:
-          '৪৫০ টাকা গজের অরিজিনাল সফট শেরপা ফেব্রিক + মোটা জ্যাকেট প্যাডিং, কিউট বিয়ার হুড ও বাটারফ্লাই বেল্ট।',
+        colorVariants: [],
+        adVideoUrl: '',
+        adVisualFingerprint: '',
+        details: 'কিউট বিয়ার হুড ও বাটারফ্লাই বেল্ট।',
       },
       {
         id: 'prod-bathrobe-set',
         name: 'BABUTA 2-Piece Bathrobe & Hair Cap Set',
+        category: 'Bathrobe Set',
+        stockStatus: 'In Stock',
         askingPrice: 950,
         lowestPrice: 850,
+        fabric: 'সুপার সফট শেরপা ফেব্রিক',
+        padding: '',
         sizes: '3-5 Years, 5-8 Years, 9-12 Years',
         colors: 'Pink, Sky Blue, White',
         imageUrl: '',
         images: [],
-        details: 'সুপার সফট শেরপা ফেব্রিক বাথরোব + হেয়ার ক্যাপ সেট (জুতা নেই)।',
+        colorVariants: [],
+        adVideoUrl: '',
+        adVisualFingerprint: '',
+        details: 'বাথরোব + হেয়ার ক্যাপ সেট (জুতা নেই)।',
       },
     ],
     orders: [],
@@ -364,15 +377,24 @@ function buildSystemInstruction() {
 
   const catalogText = db.products
     .map((p, idx) => {
-      const imgCount = (Array.isArray(p.images) ? p.images.length : 0) + (p.imageUrl ? 1 : 0);
+      const cvList = Array.isArray(p.colorVariants) ? p.colorVariants : [];
+      const imgCount = cvList.length + (Array.isArray(p.images) ? p.images.length : 0) + (p.imageUrl ? 1 : 0);
+      const colorPhotoMap = cvList.length
+        ? `\n   - Color-Specific Photos Available: ${cvList.map((v) => v.color).filter(Boolean).join(', ')}`
+        : '';
+      const adCue = p.adVisualFingerprint
+        ? `\n   - Ad Video / Visual Cues (1-Time Indexed — match customer screenshots against this!): ${p.adVisualFingerprint}`
+        : '';
       return (
-        `${idx + 1}. [ID: ${p.id}] ${p.name}\n` +
+        `${idx + 1}. [ID: ${p.id}] ${p.name} (${p.category || 'Baby Product'} | ${p.stockStatus || 'In Stock'})\n` +
         `   - Asking Price: ${p.askingPrice} BDT\n` +
         `   - Lowest Bargaining Floor Price (STRICT MINIMUM, NEVER GO BELOW): ${p.lowestPrice} BDT\n` +
+        (p.fabric ? `   - Fabric: ${p.fabric}\n` : '') +
+        (p.padding ? `   - Padding/Filling: ${p.padding}\n` : '') +
         `   - Sizes: ${p.sizes || 'Standard'}\n` +
         `   - Colors: ${p.colors || 'Assorted'}\n` +
-        `   - Photos Available: ${imgCount > 0 ? `YES (${imgCount} photo(s))` : 'NO'}\n` +
-        `   - Real Material & Specs: ${p.details || 'N/A'}`
+        `   - Photos Available: ${imgCount > 0 ? `YES (${imgCount} photo(s))` : 'NO'}${colorPhotoMap}\n` +
+        `   - Extra Details: ${p.details || 'N/A'}${adCue}`
       );
     })
     .join('\n\n');
@@ -464,6 +486,7 @@ Respond ONLY with a valid JSON object matching this exact schema:
   "replyText": "string (cleanly structured message with line breaks & emojis, NO markdown stars **)",
   "sendVoiceReply": false,
   "sendProductImages": ["product_id_if_customer_asked_for_photos"],
+  "requestedColor": "specific_color_name_if_customer_asked_for_a_specific_color_photo_else_empty",
   "matchedProductId": "product_id_or_null",
   "customerAskedPrice": true,
   "action": "none | create_order | cancel_order",
@@ -1125,13 +1148,32 @@ function resolvePublicImageUrl(rawUrl) {
   return '';
 }
 
-function getProductImagesToSend(productIds) {
+function getProductImagesToSend(productIds, requestedColor = '') {
   if (!Array.isArray(productIds) || productIds.length === 0) return [];
+  const colorQ = String(requestedColor || '').trim().toLowerCase();
   const urls = [];
+
   for (const pid of productIds) {
     const prod = db.products.find((p) => p.id === pid);
     if (!prod) continue;
+
+    const variants = Array.isArray(prod.colorVariants) ? prod.colorVariants : [];
+    // If customer asked for a specific color (e.g. "Red" / "Pink"), send THAT color's photo first!
+    if (colorQ && variants.length > 0) {
+      const matchedVars = variants.filter(
+        (v) => v.imageUrl && v.color && (v.color.toLowerCase().includes(colorQ) || colorQ.includes(v.color.toLowerCase()))
+      );
+      if (matchedVars.length > 0) {
+        for (const mv of matchedVars) {
+          const resolved = resolvePublicImageUrl(mv.imageUrl);
+          if (resolved) urls.push(resolved);
+        }
+        continue;
+      }
+    }
+
     const candidates = [
+      ...variants.map((v) => v.imageUrl).filter(Boolean),
       ...(Array.isArray(prod.images) ? prod.images : []),
       ...(prod.imageUrl ? [prod.imageUrl] : []),
     ];
@@ -1140,7 +1182,7 @@ function getProductImagesToSend(productIds) {
       if (resolved) urls.push(resolved);
     }
   }
-  return [...new Set(urls)];
+  return [...new Set(urls)].slice(0, 6);
 }
 
 // ============================================================================
@@ -1230,7 +1272,7 @@ async function handleMessengerEvent(event) {
       }
     }
 
-    const imageUrls = getProductImagesToSend(aiResult.sendProductImages);
+    const imageUrls = getProductImagesToSend(aiResult.sendProductImages, aiResult.requestedColor || '');
     for (const imgUrl of imageUrls) {
       await sendMessengerImage(senderId, imgUrl).catch((e) =>
         console.error('[Messenger] Failed to send product image:', e.message)
@@ -1343,7 +1385,7 @@ async function handleInstagramEvent(event) {
     });
 
     const meta = await handleAiAction(aiResult, 'instagram', senderId);
-    const imageUrls = getProductImagesToSend(aiResult.sendProductImages);
+    const imageUrls = getProductImagesToSend(aiResult.sendProductImages, aiResult.requestedColor || '');
     await sendInstagramMessage(senderId, aiResult.replyText, imageUrls[0] || null);
 
     appendSessionHistory(session, 'model', aiResult.replyText);
@@ -1399,7 +1441,7 @@ async function handleWhatsAppEvent(value) {
       });
 
       const meta = await handleAiAction(aiResult, 'whatsapp', from);
-      const imageUrls = getProductImagesToSend(aiResult.sendProductImages);
+      const imageUrls = getProductImagesToSend(aiResult.sendProductImages, aiResult.requestedColor || '');
       await sendWhatsAppMessage(from, aiResult.replyText, imageUrls[0] || null);
 
       appendSessionHistory(session, 'model', aiResult.replyText);
@@ -1860,21 +1902,60 @@ app.post('/api/inbox/meta', (req, res) => {
   res.json({ success: true, pinned: session.pinned, tag: session.tag, customerName: session.customerName });
 });
 
-// Upload product image directly from device (saved in public/uploads/)
+// Upload product image OR ad video directly from device (saved in public/uploads/)
 app.post('/api/upload-image', (req, res) => {
-  const { dataUrl, filename = 'product.jpg' } = req.body || {};
-  if (!dataUrl || typeof dataUrl !== 'string' || !dataUrl.startsWith('data:image/')) {
-    return res.status(400).json({ success: false, error: 'Valid image file is required.' });
+  const { dataUrl, filename = 'media.jpg' } = req.body || {};
+  if (!dataUrl || typeof dataUrl !== 'string' || (!dataUrl.startsWith('data:image/') && !dataUrl.startsWith('data:video/'))) {
+    return res.status(400).json({ success: false, error: 'Valid image or video file is required.' });
   }
-  const match = dataUrl.match(/^data:image\/([a-zA-Z0-9+.-]+);base64,(.+)$/);
-  if (!match) return res.status(400).json({ success: false, error: 'Invalid image encoding.' });
+  const match = dataUrl.match(/^data:(image|video)\/([a-zA-Z0-9+.-]+);base64,(.+)$/);
+  if (!match) return res.status(400).json({ success: false, error: 'Invalid media encoding.' });
 
-  const ext = match[1].toLowerCase().replace('jpeg', 'jpg').replace(/[^a-z0-9]/g, '') || 'jpg';
-  const safeName = `prod-${Date.now()}-${crypto.randomInt(1000, 9999)}.${ext}`;
+  const mediaKind = match[1];
+  const ext = match[2].toLowerCase().replace('jpeg', 'jpg').replace('quicktime', 'mov').replace(/[^a-z0-9]/g, '') || (mediaKind === 'video' ? 'mp4' : 'jpg');
+  const safeName = `${mediaKind === 'video' ? 'ad' : 'prod'}-${Date.now()}-${crypto.randomInt(1000, 9999)}.${ext}`;
   const outPath = path.join(UPLOADS_DIR, safeName);
-  fs.writeFileSync(outPath, Buffer.from(match[2], 'base64'));
+  fs.writeFileSync(outPath, Buffer.from(match[3], 'base64'));
 
-  res.json({ success: true, url: `/uploads/${safeName}`, filename });
+  res.json({ success: true, url: `/uploads/${safeName}`, mediaKind, filename });
+});
+
+// ONE-TIME Ad Video / Photo Visual Indexing (Saves compact text fingerprint so AI NEVER re-scans video!)
+app.post('/api/analyze-ad-media', async (req, res) => {
+  const { mediaUrl, productName = '' } = req.body || {};
+  const apiKey = getEffectiveKey('geminiApiKey', 'GEMINI_API_KEY');
+  if (!apiKey) return res.status(400).json({ success: false, error: 'Gemini API Key is required.' });
+  if (!mediaUrl || !mediaUrl.startsWith('/uploads/')) {
+    return res.status(400).json({ success: false, error: 'Upload an ad video or image first.' });
+  }
+
+  const filePath = path.join(__dirname, 'public', mediaUrl.replace(/^\/+/, ''));
+  if (!fs.existsSync(filePath)) return res.status(404).json({ success: false, error: 'Uploaded file not found.' });
+
+  try {
+    const ext = path.extname(filePath).toLowerCase();
+    const mimeMap = { '.mp4': 'video/mp4', '.mov': 'video/quicktime', '.webm': 'video/webm', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.png': 'image/png', '.webp': 'image/webp' };
+    const mimeType = mimeMap[ext] || 'video/mp4';
+    const fileBuf = fs.readFileSync(filePath);
+    const ai = new GoogleGenAI({ apiKey });
+
+    const prompt =
+      `You are indexing a Facebook Ad video/image ONCE for the product "${productName || 'BABUTA Baby Product'}". ` +
+      `Write a compact, ultra-clear visual fingerprint (max 45 words) describing the product's exact visual appearance, colors shown, hood/belt/design details, packaging/background scenes, and any Bangla/English text shown in the ad — so in the future you can instantly recognize any customer screenshot from this ad without re-watching the video!`;
+
+    const response = await ai.models.generateContent({
+      model: GEMINI_MODEL,
+      contents: [
+        { inlineData: { data: fileBuf.toString('base64'), mimeType } },
+        prompt,
+      ],
+    });
+
+    const fingerprint = (response.text || '').replace(/\*\*/g, '').replace(/\s+/g, ' ').trim();
+    res.json({ success: true, fingerprint });
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
+  }
 });
 
 // AI Training Rules CRUD
@@ -2108,25 +2189,54 @@ app.post('/api/settings', (req, res) => {
   res.json({ success: true, settings: db.settings });
 });
 
-// Products CRUD
+// Products CRUD (Structured Specs + Color-Mapped Photos + 1-Time Ad Video Index)
 app.post('/api/products', (req, res) => {
-  const { name, askingPrice, lowestPrice, sizes, colors, imageUrl, images, details } = req.body || {};
+  const {
+    name,
+    category = 'Baby Product',
+    stockStatus = 'In Stock',
+    askingPrice,
+    lowestPrice,
+    fabric = '',
+    padding = '',
+    sizes,
+    colors,
+    imageUrl,
+    images,
+    colorVariants,
+    adVideoUrl = '',
+    adVisualFingerprint = '',
+    details,
+  } = req.body || {};
   if (!name || !askingPrice) {
     return res.status(400).json({ error: 'Product name and asking price are required.' });
   }
   const ask = Number(askingPrice);
   const low = Math.min(ask, Number(lowestPrice) || ask);
   const imgArr = Array.isArray(images) ? images.filter(Boolean) : [];
+  const cvArr = Array.isArray(colorVariants)
+    ? colorVariants.filter((v) => v && v.imageUrl).map((v) => ({ color: String(v.color || '').trim(), imageUrl: String(v.imageUrl).trim() }))
+    : [];
+  const derivedColors =
+    String(colors || '').trim() ||
+    [...new Set(cvArr.map((v) => v.color).filter(Boolean))].join(', ');
 
   const product = {
     id: `prod-${Date.now()}-${crypto.randomInt(100, 999)}`,
     name: String(name).trim(),
+    category: String(category || 'Baby Product').trim(),
+    stockStatus: String(stockStatus || 'In Stock').trim(),
     askingPrice: ask,
     lowestPrice: low,
+    fabric: String(fabric || '').trim(),
+    padding: String(padding || '').trim(),
     sizes: String(sizes || '').trim(),
-    colors: String(colors || '').trim(),
-    imageUrl: String(imageUrl || imgArr[0] || '').trim(),
+    colors: derivedColors,
+    imageUrl: String(imageUrl || cvArr[0]?.imageUrl || imgArr[0] || '').trim(),
     images: imgArr,
+    colorVariants: cvArr,
+    adVideoUrl: String(adVideoUrl || '').trim(),
+    adVisualFingerprint: String(adVisualFingerprint || '').trim(),
     details: String(details || '').trim(),
   };
 
@@ -2139,22 +2249,32 @@ app.put('/api/products/:id', (req, res) => {
   const idx = db.products.findIndex((p) => p.id === req.params.id);
   if (idx === -1) return res.status(404).json({ error: 'Product not found.' });
 
-  const { name, askingPrice, lowestPrice, sizes, colors, imageUrl, images, details } = req.body || {};
-  const ask = askingPrice !== undefined ? Number(askingPrice) : db.products[idx].askingPrice;
-  const low =
-    lowestPrice !== undefined ? Math.min(ask, Number(lowestPrice)) : db.products[idx].lowestPrice;
-  const imgArr = Array.isArray(images) ? images.filter(Boolean) : db.products[idx].images || [];
+  const b = req.body || {};
+  const ask = b.askingPrice !== undefined ? Number(b.askingPrice) : db.products[idx].askingPrice;
+  const low = b.lowestPrice !== undefined ? Math.min(ask, Number(b.lowestPrice)) : db.products[idx].lowestPrice;
+  const imgArr = Array.isArray(b.images) ? b.images.filter(Boolean) : db.products[idx].images || [];
+  const cvArr = Array.isArray(b.colorVariants)
+    ? b.colorVariants.filter((v) => v && v.imageUrl).map((v) => ({ color: String(v.color || '').trim(), imageUrl: String(v.imageUrl).trim() }))
+    : db.products[idx].colorVariants || [];
 
   db.products[idx] = {
     ...db.products[idx],
-    name: name !== undefined ? String(name).trim() : db.products[idx].name,
+    name: b.name !== undefined ? String(b.name).trim() : db.products[idx].name,
+    category: b.category !== undefined ? String(b.category).trim() : db.products[idx].category || 'Baby Product',
+    stockStatus: b.stockStatus !== undefined ? String(b.stockStatus).trim() : db.products[idx].stockStatus || 'In Stock',
     askingPrice: ask,
     lowestPrice: low,
-    sizes: sizes !== undefined ? String(sizes).trim() : db.products[idx].sizes,
-    colors: colors !== undefined ? String(colors).trim() : db.products[idx].colors,
-    imageUrl: imageUrl !== undefined ? String(imageUrl).trim() : (imgArr[0] || db.products[idx].imageUrl),
+    fabric: b.fabric !== undefined ? String(b.fabric).trim() : db.products[idx].fabric || '',
+    padding: b.padding !== undefined ? String(b.padding).trim() : db.products[idx].padding || '',
+    sizes: b.sizes !== undefined ? String(b.sizes).trim() : db.products[idx].sizes,
+    colors: b.colors !== undefined ? String(b.colors).trim() : db.products[idx].colors,
+    imageUrl: b.imageUrl !== undefined ? String(b.imageUrl).trim() : cvArr[0]?.imageUrl || imgArr[0] || db.products[idx].imageUrl,
     images: imgArr,
-    details: details !== undefined ? String(details).trim() : db.products[idx].details,
+    colorVariants: cvArr,
+    adVideoUrl: b.adVideoUrl !== undefined ? String(b.adVideoUrl).trim() : db.products[idx].adVideoUrl || '',
+    adVisualFingerprint:
+      b.adVisualFingerprint !== undefined ? String(b.adVisualFingerprint).trim() : db.products[idx].adVisualFingerprint || '',
+    details: b.details !== undefined ? String(b.details).trim() : db.products[idx].details,
   };
 
   saveData();
@@ -2320,7 +2440,7 @@ app.post('/api/test-ai', async (req, res) => {
       userText: message,
     });
     const meta = await handleAiAction(aiResult, 'messenger', senderId);
-    const imageUrls = getProductImagesToSend(aiResult.sendProductImages);
+    const imageUrls = getProductImagesToSend(aiResult.sendProductImages, aiResult.requestedColor || '');
 
     appendSessionHistory(session, 'model', aiResult.replyText);
     addChatLog({

@@ -419,60 +419,166 @@
       </section>
 
       <!-- ================================================================ -->
-      <!-- TAB 3: PRODUCTS, BARGAINING & DIRECT PHOTO UPLOAD                -->
+      <!-- TAB 3: PRESSWAYY-STYLE PRODUCT STUDIO (COLORS + 1-TIME AD INDEX) -->
       <!-- ================================================================ -->
-      <section id="tab-products" class="tab-panel hidden">
-        <div class="grid grid-cols-1 lg:grid-cols-12 gap-6">
-          <div class="lg:col-span-5 bg-white dark:bg-white/[0.04] border border-zinc-200/80 dark:border-white/10 rounded-2xl p-5 space-y-4 h-fit">
-            <div class="flex items-center justify-between">
-              <h2 id="productFormTitle" class="font-display text-sm font-bold">Add / Edit Product</h2>
-              <button id="btnCancelEdit" onclick="resetProductForm()" class="hidden text-xs text-accent-500">Cancel</button>
-            </div>
-            <input type="hidden" id="prodId" />
-            <div>
-              <label class="block text-xs text-zinc-500 dark:text-white/55 mb-1">Product Name</label>
-              <input id="prodName" type="text" placeholder="BABUTA Sherpa Baby Wrap Blanket" class="w-full bg-zinc-50 dark:bg-white/[0.05] border border-zinc-200 dark:border-white/10 rounded-xl px-3 py-2 text-sm focus:outline-none focus:border-accent-500" />
-            </div>
-            <div class="grid grid-cols-2 gap-3">
-              <div>
-                <label class="block text-xs text-zinc-500 dark:text-white/55 mb-1">Asking Price (৳)</label>
-                <input id="prodAsking" type="number" min="0" placeholder="850" class="w-full bg-zinc-50 dark:bg-white/[0.05] border border-zinc-200 dark:border-white/10 rounded-xl px-3 py-2 text-sm focus:outline-none focus:border-accent-500" />
-              </div>
-              <div>
-                <label class="block text-xs text-accent-500 mb-1">Lowest Floor (৳)</label>
-                <input id="prodLowest" type="number" min="0" placeholder="750" class="w-full bg-zinc-50 dark:bg-white/[0.05] border border-accent-500/30 rounded-xl px-3 py-2 text-sm focus:outline-none focus:border-accent-500" />
-              </div>
-            </div>
-            <div class="grid grid-cols-2 gap-3">
-              <div>
-                <label class="block text-xs text-zinc-500 dark:text-white/55 mb-1">Sizes</label>
-                <input id="prodSizes" type="text" placeholder="0-12 Months" class="w-full bg-zinc-50 dark:bg-white/[0.05] border border-zinc-200 dark:border-white/10 rounded-xl px-3 py-2 text-sm focus:outline-none focus:border-accent-500" />
-              </div>
-              <div>
-                <label class="block text-xs text-zinc-500 dark:text-white/55 mb-1">Colors</label>
-                <input id="prodColors" type="text" placeholder="Red, Pink, Sky Blue" class="w-full bg-zinc-50 dark:bg-white/[0.05] border border-zinc-200 dark:border-white/10 rounded-xl px-3 py-2 text-sm focus:outline-none focus:border-accent-500" />
-              </div>
-            </div>
-            <div class="space-y-2">
-              <label class="block text-xs text-zinc-500 dark:text-white/55">Product Photos (Direct Upload)</label>
-              <label class="flex flex-col items-center justify-center border-2 border-dashed border-zinc-200 dark:border-white/15 rounded-xl p-4 cursor-pointer hover:border-accent-500/50 transition">
-                <span class="text-xs font-semibold text-accent-500">Click to upload photos from PC / Phone</span>
-                <span class="text-[11px] text-zinc-400">Multiple photos supported</span>
-                <input id="prodFileInput" type="file" accept="image/*" multiple onchange="handleProductImageUpload(event)" class="hidden" />
-              </label>
-              <div id="prodImagesPreview" class="flex flex-wrap gap-2"></div>
-              <input id="prodImageUrl" type="url" placeholder="Or paste Image URL (optional)" class="w-full bg-zinc-50 dark:bg-white/[0.05] border border-zinc-200 dark:border-white/10 rounded-xl px-3 py-1.5 text-xs focus:outline-none focus:border-accent-500" />
-            </div>
-            <div>
-              <label class="block text-xs text-zinc-500 dark:text-white/55 mb-1">Real Material Specs &amp; Details</label>
-              <textarea id="prodDetails" rows="3" class="w-full bg-zinc-50 dark:bg-white/[0.05] border border-zinc-200 dark:border-white/10 rounded-xl px-3 py-2 text-sm focus:outline-none focus:border-accent-500"></textarea>
-            </div>
-            <button onclick="saveProduct()" class="w-full py-2.5 rounded-xl bg-accent-500 hover:bg-accent-600 text-white text-sm font-semibold transition">Save Product</button>
+      <section id="tab-products" class="tab-panel hidden space-y-5">
+        <!-- Header & Category Bar -->
+        <div class="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h2 class="font-display text-base font-bold">Product Studio &amp; Ad Indexing</h2>
+            <p class="text-xs text-zinc-500 dark:text-white/50">Add specs, map exact photos to each color, and index ad videos ONCE to save AI tokens.</p>
           </div>
+          <button onclick="openProductStudio()" class="px-4 py-2 rounded-xl bg-accent-500 hover:bg-accent-600 text-white text-xs font-semibold shadow-sm shadow-accent-500/20 transition">
+            + Add New Product
+          </button>
+        </div>
 
-          <div class="lg:col-span-7 space-y-3">
-            <h2 class="font-display text-sm font-bold">Catalog &amp; Bargaining Floor</h2>
-            <div id="productsList" class="grid grid-cols-1 gap-4"></div>
+        <!-- Product Cards Grid -->
+        <div id="productsList" class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4"></div>
+
+        <!-- Clean Slide-Over / Modal Product Studio Editor -->
+        <div id="productStudioModal" class="hidden fixed inset-0 z-40 bg-black/60 backdrop-blur-sm flex items-center justify-center p-3 sm:p-6">
+          <div class="bg-white dark:bg-warm-900 border border-zinc-200 dark:border-white/10 rounded-3xl w-full max-w-3xl max-h-[90vh] flex flex-col shadow-2xl overflow-hidden">
+            <!-- Modal Header -->
+            <div class="px-6 py-4 border-b border-zinc-200/80 dark:border-white/10 flex items-center justify-between shrink-0">
+              <div>
+                <h3 id="productFormTitle" class="font-display text-base font-bold">Add New Product</h3>
+                <p class="text-[11px] text-zinc-500 dark:text-white/45">All details feed directly into BABUTA AI &amp; Instant Reply Engine</p>
+              </div>
+              <button onclick="closeProductStudio()" class="w-8 h-8 rounded-xl border border-zinc-200 dark:border-white/15 flex items-center justify-center text-sm hover:bg-zinc-100 dark:hover:bg-white/10">✕</button>
+            </div>
+
+            <!-- Modal Body (Scrollable Sections) -->
+            <div class="p-6 overflow-y-auto space-y-6">
+              <input type="hidden" id="prodId" />
+
+              <!-- 1. Basic Info & Category -->
+              <div class="space-y-3">
+                <div class="text-[11px] font-bold uppercase tracking-wider text-accent-500">1. Basic Info &amp; Category</div>
+                <div class="grid grid-cols-1 sm:grid-cols-12 gap-3">
+                  <div class="sm:col-span-6">
+                    <label class="block text-xs text-zinc-500 dark:text-white/55 mb-1">Product Name *</label>
+                    <input id="prodName" type="text" placeholder="BABUTA Sherpa Baby Wrap Blanket" class="w-full bg-zinc-50 dark:bg-white/[0.05] border border-zinc-200 dark:border-white/10 rounded-xl px-3.5 py-2 text-sm focus:outline-none focus:border-accent-500" />
+                  </div>
+                  <div class="sm:col-span-3">
+                    <label class="block text-xs text-zinc-500 dark:text-white/55 mb-1">Category</label>
+                    <input id="prodCategory" list="catOptions" type="text" placeholder="Baby Blanket" class="w-full bg-zinc-50 dark:bg-white/[0.05] border border-zinc-200 dark:border-white/10 rounded-xl px-3 py-2 text-sm focus:outline-none focus:border-accent-500" />
+                    <datalist id="catOptions">
+                      <option value="Baby Blanket"></option>
+                      <option value="Bathrobe Set"></option>
+                      <option value="Winter Wear"></option>
+                      <option value="Baby Romper"></option>
+                      <option value="Accessories"></option>
+                    </datalist>
+                  </div>
+                  <div class="sm:col-span-3">
+                    <label class="block text-xs text-zinc-500 dark:text-white/55 mb-1">Stock Status</label>
+                    <select id="prodStock" class="w-full bg-zinc-50 dark:bg-warm-850 border border-zinc-200 dark:border-white/10 rounded-xl px-3 py-2 text-sm focus:outline-none focus:border-accent-500">
+                      <option value="In Stock">In Stock</option>
+                      <option value="Low Stock">Low Stock</option>
+                      <option value="Out of Stock">Out of Stock</option>
+                    </select>
+                  </div>
+                </div>
+              </div>
+
+              <!-- 2. Pricing & Bargaining -->
+              <div class="space-y-3 pt-4 border-t border-zinc-200/70 dark:border-white/10">
+                <div class="text-[11px] font-bold uppercase tracking-wider text-accent-500">2. Pricing &amp; Smart Bargaining</div>
+                <div class="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                  <div>
+                    <label class="block text-xs text-zinc-500 dark:text-white/55 mb-1">Asking Price (৳) *</label>
+                    <input id="prodAsking" type="number" min="0" placeholder="850" class="w-full bg-zinc-50 dark:bg-white/[0.05] border border-zinc-200 dark:border-white/10 rounded-xl px-3 py-2 text-sm font-semibold focus:outline-none focus:border-accent-500" />
+                  </div>
+                  <div>
+                    <label class="block text-xs text-accent-500 mb-1">Last / Lowest Price (৳) *</label>
+                    <input id="prodLowest" type="number" min="0" placeholder="750" class="w-full bg-zinc-50 dark:bg-white/[0.05] border border-accent-500/40 rounded-xl px-3 py-2 text-sm font-semibold focus:outline-none focus:border-accent-500" />
+                  </div>
+                  <div class="col-span-2">
+                    <label class="block text-xs text-zinc-500 dark:text-white/55 mb-1">Available Sizes</label>
+                    <input id="prodSizes" type="text" placeholder="0-12 Months / 3-5 Years" class="w-full bg-zinc-50 dark:bg-white/[0.05] border border-zinc-200 dark:border-white/10 rounded-xl px-3 py-2 text-sm focus:outline-none focus:border-accent-500" />
+                  </div>
+                </div>
+              </div>
+
+              <!-- 3. Real Material Specs (Fabric, Optional Padding, Details) -->
+              <div class="space-y-3 pt-4 border-t border-zinc-200/70 dark:border-white/10">
+                <div class="text-[11px] font-bold uppercase tracking-wider text-accent-500">3. Material, Fabric &amp; Details</div>
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label class="block text-xs text-zinc-500 dark:text-white/55 mb-1">Fabric (ফেব্রিক)</label>
+                    <input id="prodFabric" type="text" placeholder="যেমন: ৪৫০ টাকা গজের অরিজিনাল সফট শেরপা ফেব্রিক" class="w-full bg-zinc-50 dark:bg-white/[0.05] border border-zinc-200 dark:border-white/10 rounded-xl px-3 py-2 text-sm focus:outline-none focus:border-accent-500" />
+                  </div>
+                  <div>
+                    <label class="block text-xs text-zinc-500 dark:text-white/55 mb-1">Padding / Filling (প্যাডিং — না থাকলে খালি রাখুন)</label>
+                    <input id="prodPadding" type="text" placeholder="যেমন: মোটা জ্যাকেট প্যাডিং (Optional)" class="w-full bg-zinc-50 dark:bg-white/[0.05] border border-zinc-200 dark:border-white/10 rounded-xl px-3 py-2 text-sm focus:outline-none focus:border-accent-500" />
+                  </div>
+                </div>
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label class="block text-xs text-zinc-500 dark:text-white/55 mb-1">Colors List (কালারসমূহ)</label>
+                    <input id="prodColors" type="text" placeholder="Red, Yellow, Sky Blue, Pink" class="w-full bg-zinc-50 dark:bg-white/[0.05] border border-zinc-200 dark:border-white/10 rounded-xl px-3 py-2 text-sm focus:outline-none focus:border-accent-500" />
+                  </div>
+                  <div>
+                    <label class="block text-xs text-zinc-500 dark:text-white/55 mb-1">Extra Features / Note</label>
+                    <input id="prodDetails" type="text" placeholder="কিউট বিয়ার হুড ও বাটারফ্লাই বেল্ট..." class="w-full bg-zinc-50 dark:bg-white/[0.05] border border-zinc-200 dark:border-white/10 rounded-xl px-3 py-2 text-sm focus:outline-none focus:border-accent-500" />
+                  </div>
+                </div>
+              </div>
+
+              <!-- 4. Color-Mapped Photos (এই কালারের এই ছবি) -->
+              <div class="space-y-3 pt-4 border-t border-zinc-200/70 dark:border-white/10">
+                <div class="flex items-center justify-between">
+                  <div class="text-[11px] font-bold uppercase tracking-wider text-accent-500">4. Color-Mapped Photos (কোন কালারের কোন ছবি)</div>
+                  <span class="text-[11px] text-zinc-400">Customer asks "Red pic" → AI sends exact Red photo!</span>
+                </div>
+
+                <div class="flex flex-wrap items-center gap-2">
+                  <input id="newVariantColor" type="text" placeholder="Color name (e.g. Red, Pink, Sky Blue)" class="flex-1 min-w-[180px] bg-zinc-50 dark:bg-white/[0.05] border border-zinc-200 dark:border-white/10 rounded-xl px-3 py-2 text-xs focus:outline-none focus:border-accent-500" />
+                  <label class="px-4 py-2 rounded-xl bg-zinc-900 dark:bg-white text-white dark:text-zinc-900 text-xs font-semibold cursor-pointer hover:opacity-90 transition">
+                    + Upload Photo for Color
+                    <input id="prodVariantFile" type="file" accept="image/*" multiple onchange="handleColorVariantUpload(event)" class="hidden" />
+                  </label>
+                </div>
+
+                <div id="colorVariantsGrid" class="grid grid-cols-2 sm:grid-cols-4 gap-3"></div>
+                <input id="prodImageUrl" type="hidden" />
+              </div>
+
+              <!-- 5. Facebook Ad Video / Reel 1-Time AI Indexing (Zero Repeated Token Waste!) -->
+              <div class="space-y-3 pt-4 border-t border-zinc-200/70 dark:border-white/10">
+                <div class="flex items-center justify-between">
+                  <div class="text-[11px] font-bold uppercase tracking-wider text-accent-500">5. Ad Video / Reel 1-Time AI Index (Token Saver)</div>
+                  <span class="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-emerald-500/15 text-emerald-500">Scanned Once • 0 Repeat Cost</span>
+                </div>
+                <p class="text-xs text-zinc-500 dark:text-white/50">
+                  আপনার Facebook Ad-এর ভিডিও বা পোস্টার এখানে আপলোড করে একবার <strong>"✨ Index Ad Once"</strong> চাপুন — AI একবারেই পুরো অ্যাডের দৃশ্য নোট করে রাখবে, বারবার ভিডিও দেখে টোকেন নষ্ট করবে না!
+                </p>
+
+                <div class="flex flex-wrap items-center gap-2">
+                  <label class="px-4 py-2 rounded-xl border border-zinc-200 dark:border-white/15 bg-zinc-50 dark:bg-white/[0.04] hover:border-accent-500/50 text-xs font-semibold cursor-pointer transition">
+                    🎬 Upload Ad Video / Poster (MP4 / JPG)
+                    <input id="prodAdFile" type="file" accept="video/*,image/*" onchange="handleAdMediaUpload(event)" class="hidden" />
+                  </label>
+                  <button type="button" id="btnIndexAd" onclick="indexUploadedAdMedia(this)" class="hidden px-4 py-2 rounded-xl bg-accent-500 hover:bg-accent-600 text-white text-xs font-semibold transition">
+                    ✨ Index Ad Once with AI
+                  </button>
+                  <span id="adFileStatus" class="text-xs text-zinc-400"></span>
+                </div>
+                <input id="prodAdVideoUrl" type="hidden" />
+
+                <div>
+                  <label class="block text-xs text-zinc-500 dark:text-white/55 mb-1">AI Visual Memory (1-Time Indexed Ad Fingerprint)</label>
+                  <textarea id="prodAdFingerprint" rows="2" placeholder="Ad ভিডিও আপলোড করে 'Index Ad Once' চাপলে AI নিজেই এখানে অ্যাডের ভিজ্যুয়াল নোট লিখে রাখবে..." class="w-full bg-zinc-50 dark:bg-white/[0.05] border border-zinc-200 dark:border-white/10 rounded-xl px-3 py-2 text-xs focus:outline-none focus:border-accent-500"></textarea>
+                </div>
+              </div>
+            </div>
+
+            <!-- Modal Footer -->
+            <div class="px-6 py-4 border-t border-zinc-200/80 dark:border-white/10 flex items-center justify-end gap-2 shrink-0 bg-zinc-50/70 dark:bg-warm-950/60">
+              <button onclick="closeProductStudio()" class="px-4 py-2 rounded-xl border border-zinc-200 dark:border-white/15 text-xs font-semibold">Cancel</button>
+              <button onclick="saveProduct()" class="px-6 py-2 rounded-xl bg-accent-500 hover:bg-accent-600 text-white text-xs font-semibold shadow-sm transition">Save Product</button>
+            </div>
           </div>
         </div>
       </section>
@@ -1260,8 +1366,47 @@
       }
     }
 
-    async function handleProductImageUpload(e) {
+    let formColorVariants = [];
+
+    function openProductStudio(productId = null) {
+      resetProductForm();
+      if (productId) {
+        const p = (appState.products || []).find((x) => x.id === productId);
+        if (p) {
+          document.getElementById('prodId').value = p.id;
+          document.getElementById('prodName').value = p.name || '';
+          document.getElementById('prodCategory').value = p.category || 'Baby Product';
+          document.getElementById('prodStock').value = p.stockStatus || 'In Stock';
+          document.getElementById('prodAsking').value = p.askingPrice || '';
+          document.getElementById('prodLowest').value = p.lowestPrice || '';
+          document.getElementById('prodFabric').value = p.fabric || '';
+          document.getElementById('prodPadding').value = p.padding || '';
+          document.getElementById('prodSizes').value = p.sizes || '';
+          document.getElementById('prodColors').value = p.colors || '';
+          document.getElementById('prodDetails').value = p.details || '';
+          document.getElementById('prodAdVideoUrl').value = p.adVideoUrl || '';
+          document.getElementById('prodAdFingerprint').value = p.adVisualFingerprint || '';
+          if (p.adVideoUrl) {
+            document.getElementById('btnIndexAd').classList.remove('hidden');
+            document.getElementById('adFileStatus').textContent = 'Ad media attached ✓';
+          }
+          formColorVariants = Array.isArray(p.colorVariants) && p.colorVariants.length
+            ? p.colorVariants.map((v) => ({ ...v }))
+            : (Array.isArray(p.images) ? p.images : (p.imageUrl ? [p.imageUrl] : [])).map((u) => ({ color: '', imageUrl: u }));
+          renderColorVariantsGrid();
+          document.getElementById('productFormTitle').textContent = 'Edit Product';
+        }
+      }
+      document.getElementById('productStudioModal').classList.remove('hidden');
+    }
+
+    function closeProductStudio() {
+      document.getElementById('productStudioModal').classList.add('hidden');
+    }
+
+    async function handleColorVariantUpload(e) {
       const files = Array.from(e.target.files || []);
+      const defaultColor = document.getElementById('newVariantColor').value.trim();
       for (const file of files) {
         const dataUrl = await new Promise((resolve) => {
           const r = new FileReader();
@@ -1274,56 +1419,165 @@
           body: JSON.stringify({ dataUrl, filename: file.name }),
         });
         const data = await res.json();
-        if (data.success && data.url) formUploadedImages.push(data.url);
+        if (data.success && data.url) {
+          formColorVariants.push({ color: defaultColor, imageUrl: data.url });
+        }
       }
       e.target.value = '';
-      renderFormImagesPreview();
-      showToast('Photo(s) uploaded! Click Save Product.');
+      document.getElementById('newVariantColor').value = '';
+      renderColorVariantsGrid();
+      showToast('Color photo uploaded!');
     }
 
-    function removeFormImage(idx) {
-      formUploadedImages.splice(idx, 1);
-      renderFormImagesPreview();
+    function updateVariantColor(idx, val) {
+      if (formColorVariants[idx]) formColorVariants[idx].color = val;
     }
 
-    function renderFormImagesPreview() {
-      document.getElementById('prodImagesPreview').innerHTML = formUploadedImages
+    function removeColorVariant(idx) {
+      formColorVariants.splice(idx, 1);
+      renderColorVariantsGrid();
+    }
+
+    function renderColorVariantsGrid() {
+      const el = document.getElementById('colorVariantsGrid');
+      if (formColorVariants.length === 0) {
+        el.innerHTML = '<div class="col-span-full text-xs text-zinc-400 italic py-2">No color photos added yet.</div>';
+        return;
+      }
+      el.innerHTML = formColorVariants
         .map(
-          (url, i) => `
-          <div class="relative w-16 h-16 rounded-xl overflow-hidden border border-white/15">
-            <img src="${escapeHtml(url)}" class="w-full h-full object-cover" />
-            <button type="button" onclick="removeFormImage(${i})" class="absolute top-0.5 right-0.5 w-4 h-4 rounded-full bg-black/80 text-white text-[10px]">×</button>
+          (v, i) => `
+          <div class="rounded-xl overflow-hidden border border-zinc-200 dark:border-white/15 bg-zinc-50 dark:bg-white/[0.03]">
+            <div class="relative h-24">
+              <img src="${escapeHtml(v.imageUrl)}" class="w-full h-full object-cover" />
+              <button type="button" onclick="removeColorVariant(${i})" class="absolute top-1 right-1 w-5 h-5 rounded-full bg-black/80 text-white text-xs">×</button>
+            </div>
+            <input type="text" value="${escapeHtml(v.color)}" oninput="updateVariantColor(${i}, this.value)" placeholder="Color (e.g. Red)" class="w-full px-2 py-1.5 text-[11px] bg-transparent border-t border-zinc-200 dark:border-white/10 focus:outline-none" />
           </div>`
         )
         .join('');
     }
 
+    async function handleAdMediaUpload(e) {
+      const file = e.target.files?.[0];
+      if (!file) return;
+      const statusEl = document.getElementById('adFileStatus');
+      statusEl.textContent = 'Uploading ' + file.name + '...';
+      const dataUrl = await new Promise((resolve) => {
+        const r = new FileReader();
+        r.onload = () => resolve(r.result);
+        r.readAsDataURL(file);
+      });
+      try {
+        const res = await fetch('/api/upload-image', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ dataUrl, filename: file.name }),
+        });
+        const data = await res.json();
+        if (!res.ok || !data.success) throw new Error(data.error || 'Upload failed');
+        document.getElementById('prodAdVideoUrl').value = data.url;
+        document.getElementById('btnIndexAd').classList.remove('hidden');
+        statusEl.textContent = 'Uploaded ✓ — Now click "✨ Index Ad Once"';
+        showToast('Ad media uploaded! Click Index Ad Once.');
+      } catch (err) {
+        statusEl.textContent = 'Upload error';
+        showToast(err.message, 'error');
+      }
+      e.target.value = '';
+    }
+
+    async function indexUploadedAdMedia(btn) {
+      const mediaUrl = document.getElementById('prodAdVideoUrl').value;
+      const productName = document.getElementById('prodName').value.trim();
+      if (!mediaUrl) return showToast('Upload an ad video/image first', 'error');
+      const orig = btn.textContent;
+      btn.disabled = true;
+      btn.textContent = 'Scanning Ad Once...';
+      try {
+        const res = await fetch('/api/analyze-ad-media', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ mediaUrl, productName }),
+        });
+        const data = await res.json();
+        if (!res.ok || !data.success) throw new Error(data.error || 'Indexing failed');
+        document.getElementById('prodAdFingerprint').value = data.fingerprint;
+        showToast('Ad indexed ONCE! AI will remember it forever with 0 extra video tokens.');
+      } catch (err) {
+        showToast(err.message, 'error');
+      } finally {
+        btn.disabled = false;
+        btn.textContent = orig;
+      }
+    }
+
     function renderProducts() {
       const products = appState.products || [];
+      if (products.length === 0) {
+        document.getElementById('productsList').innerHTML = '<div class="col-span-full text-center py-12 text-xs text-zinc-400">No products yet. Click "+ Add New Product" above!</div>';
+        return;
+      }
       document.getElementById('productsList').innerHTML = products
         .map((p) => {
-          const imgs = [...new Set([...(Array.isArray(p.images) ? p.images : []), ...(p.imageUrl ? [p.imageUrl] : [])])];
+          const variants = Array.isArray(p.colorVariants) && p.colorVariants.length
+            ? p.colorVariants
+            : (Array.isArray(p.images) ? p.images : (p.imageUrl ? [p.imageUrl] : [])).map((u) => ({ color: '', imageUrl: u }));
+          const cover = variants[0]?.imageUrl || p.imageUrl || '';
           return `
-            <div class="bg-white dark:bg-white/[0.04] border border-zinc-200/80 dark:border-white/10 rounded-2xl p-4 space-y-3">
-              <div class="flex items-start justify-between gap-2">
-                <div>
-                  <h3 class="font-display font-bold text-sm">${escapeHtml(p.name)}</h3>
-                  <div class="flex items-center gap-2 text-xs mt-1.5">
-                    <span class="px-2.5 py-0.5 rounded-lg bg-accent-500/15 text-accent-500 dark:text-accent-400 font-semibold">Asking ৳${p.askingPrice}</span>
-                    <span class="text-zinc-400">→</span>
-                    <span class="px-2.5 py-0.5 rounded-lg bg-zinc-100 dark:bg-white/10 font-medium">Floor ৳${p.lowestPrice}</span>
+            <div class="bg-white dark:bg-white/[0.04] border border-zinc-200/80 dark:border-white/10 hover:border-accent-500/40 rounded-2xl overflow-hidden flex flex-col justify-between transition">
+              <div>
+                ${
+                  cover
+                    ? `<div class="h-40 w-full bg-zinc-100 dark:bg-warm-850 overflow-hidden relative">
+                         <img src="${escapeHtml(cover)}" class="w-full h-full object-cover" />
+                         <span class="absolute top-2.5 left-2.5 px-2.5 py-0.5 rounded-full text-[10px] font-semibold bg-black/70 text-white backdrop-blur">${escapeHtml(p.category || 'Baby Product')}</span>
+                         ${p.adVisualFingerprint ? '<span class="absolute top-2.5 right-2.5 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-emerald-500/90 text-white">✓ Ad Indexed</span>' : ''}
+                       </div>`
+                    : `<div class="px-4 pt-4 flex items-center justify-between">
+                         <span class="px-2.5 py-0.5 rounded-full text-[10px] font-semibold bg-accent-500/15 text-accent-500">${escapeHtml(p.category || 'Baby Product')}</span>
+                         ${p.adVisualFingerprint ? '<span class="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-emerald-500/15 text-emerald-500">✓ Ad Indexed</span>' : ''}
+                       </div>`
+                }
+
+                <div class="p-4 space-y-2.5">
+                  <div class="flex items-start justify-between gap-2">
+                    <h3 class="font-display font-bold text-sm leading-snug">${escapeHtml(p.name)}</h3>
+                    <span class="text-[10px] px-2 py-0.5 rounded-full shrink-0 font-semibold ${p.stockStatus === 'Out of Stock' ? 'bg-red-500/15 text-red-400' : 'bg-emerald-500/15 text-emerald-500'}">${escapeHtml(p.stockStatus || 'In Stock')}</span>
                   </div>
-                </div>
-                <div class="flex gap-1.5">
-                  <button onclick="editProduct('${p.id}')" class="px-2.5 py-1 rounded-lg border border-zinc-200 dark:border-white/15 text-xs font-medium">Edit / Photos</button>
-                  <button onclick="deleteProduct('${p.id}')" class="px-2 py-1 rounded-lg border border-zinc-200 dark:border-white/15 text-xs text-zinc-400 hover:text-red-400">✕</button>
+
+                  <div class="flex items-center gap-2 text-xs">
+                    <span class="px-2.5 py-0.5 rounded-lg bg-accent-500/15 text-accent-500 dark:text-accent-400 font-bold">৳${p.askingPrice}</span>
+                    <span class="text-zinc-400">→</span>
+                    <span class="px-2.5 py-0.5 rounded-lg bg-zinc-100 dark:bg-white/10 font-medium">Last ৳${p.lowestPrice}</span>
+                  </div>
+
+                  <div class="text-xs text-zinc-500 dark:text-white/60 space-y-1">
+                    ${p.fabric ? `<div><strong>Fabric:</strong> ${escapeHtml(p.fabric)}</div>` : ''}
+                    ${p.padding ? `<div><strong>Padding:</strong> ${escapeHtml(p.padding)}</div>` : ''}
+                    <div><strong>Sizes:</strong> ${escapeHtml(p.sizes || '-')}</div>
+                    <div><strong>Colors:</strong> ${escapeHtml(p.colors || '-')}</div>
+                    ${p.details ? `<p class="text-zinc-600 dark:text-white/50 pt-0.5">${escapeHtml(p.details)}</p>` : ''}
+                  </div>
+
+                  ${
+                    variants.length > 0
+                      ? `<div class="flex flex-wrap gap-1.5 pt-1">${variants
+                          .map(
+                            (v) => `<div class="relative w-11 h-11 rounded-lg overflow-hidden border border-white/15" title="${escapeHtml(v.color || 'Photo')}"><img src="${escapeHtml(v.imageUrl)}" class="w-full h-full object-cover" />${v.color ? `<span class="absolute bottom-0 inset-x-0 bg-black/70 text-white text-[8px] text-center truncate px-0.5">${escapeHtml(v.color)}</span>` : ''}</div>`
+                          )
+                          .join('')}</div>`
+                      : ''
+                  }
                 </div>
               </div>
-              <div class="text-xs text-zinc-500 dark:text-white/60 space-y-1">
-                <div><strong>Sizes:</strong> ${escapeHtml(p.sizes || '-')} &nbsp;|&nbsp; <strong>Colors:</strong> ${escapeHtml(p.colors || '-')}</div>
-                <p class="leading-relaxed">${escapeHtml(p.details || '')}</p>
+
+              <div class="px-4 py-3 border-t border-zinc-200/70 dark:border-white/10 flex items-center justify-between gap-2">
+                <button onclick="openProductStudio('${p.id}')" class="flex-1 py-1.5 rounded-xl bg-zinc-100 dark:bg-white/[0.06] hover:bg-accent-500 hover:text-white text-xs font-semibold transition">
+                  Edit Specs, Colors &amp; Ad
+                </button>
+                <button onclick="deleteProduct('${p.id}')" class="px-2.5 py-1.5 rounded-xl border border-zinc-200 dark:border-white/10 text-zinc-400 hover:text-red-400 text-xs">✕</button>
               </div>
-              ${imgs.length ? `<div class="flex flex-wrap gap-2">${imgs.map((u) => `<img src="${escapeHtml(u)}" class="w-16 h-16 object-cover rounded-xl border border-white/10" />`).join('')}</div>` : ''}
             </div>
           `;
         })
@@ -1421,53 +1675,47 @@
       }
     }
 
-    function editProduct(id) {
-      const p = (appState.products || []).find((x) => x.id === id);
-      if (!p) return;
-      document.getElementById('prodId').value = p.id;
-      document.getElementById('prodName').value = p.name;
-      document.getElementById('prodAsking').value = p.askingPrice;
-      document.getElementById('prodLowest').value = p.lowestPrice;
-      document.getElementById('prodSizes').value = p.sizes || '';
-      document.getElementById('prodColors').value = p.colors || '';
-      document.getElementById('prodImageUrl').value = p.imageUrl && p.imageUrl.startsWith('http') ? p.imageUrl : '';
-      document.getElementById('prodDetails').value = p.details || '';
-      formUploadedImages = Array.isArray(p.images) ? [...p.images] : (p.imageUrl ? [p.imageUrl] : []);
-      renderFormImagesPreview();
-      document.getElementById('productFormTitle').textContent = 'Edit Product';
-      document.getElementById('btnCancelEdit').classList.remove('hidden');
-    }
-
     function resetProductForm() {
-      ['prodId', 'prodName', 'prodAsking', 'prodLowest', 'prodSizes', 'prodColors', 'prodImageUrl', 'prodDetails'].forEach((id) => (document.getElementById(id).value = ''));
-      formUploadedImages = [];
-      renderFormImagesPreview();
-      document.getElementById('productFormTitle').textContent = 'Add / Edit Product';
-      document.getElementById('btnCancelEdit').classList.add('hidden');
+      ['prodId', 'prodName', 'prodCategory', 'prodAsking', 'prodLowest', 'prodFabric', 'prodPadding', 'prodSizes', 'prodColors', 'prodDetails', 'prodImageUrl', 'prodAdVideoUrl', 'prodAdFingerprint', 'newVariantColor'].forEach((id) => {
+        const el = document.getElementById(id);
+        if (el) el.value = '';
+      });
+      document.getElementById('prodStock').value = 'In Stock';
+      document.getElementById('btnIndexAd').classList.add('hidden');
+      document.getElementById('adFileStatus').textContent = '';
+      formColorVariants = [];
+      renderColorVariantsGrid();
+      document.getElementById('productFormTitle').textContent = 'Add New Product';
     }
 
     async function saveProduct() {
       const id = document.getElementById('prodId').value;
-      const extraUrl = document.getElementById('prodImageUrl').value.trim();
-      const images = [...new Set([...formUploadedImages, ...(extraUrl ? [extraUrl] : [])])];
+      const images = formColorVariants.map((v) => v.imageUrl).filter(Boolean);
       const payload = {
         name: document.getElementById('prodName').value.trim(),
+        category: document.getElementById('prodCategory').value.trim() || 'Baby Product',
+        stockStatus: document.getElementById('prodStock').value || 'In Stock',
         askingPrice: Number(document.getElementById('prodAsking').value),
         lowestPrice: Number(document.getElementById('prodLowest').value),
+        fabric: document.getElementById('prodFabric').value.trim(),
+        padding: document.getElementById('prodPadding').value.trim(),
         sizes: document.getElementById('prodSizes').value.trim(),
         colors: document.getElementById('prodColors').value.trim(),
         imageUrl: images[0] || '',
         images,
+        colorVariants: formColorVariants,
+        adVideoUrl: document.getElementById('prodAdVideoUrl').value.trim(),
+        adVisualFingerprint: document.getElementById('prodAdFingerprint').value.trim(),
         details: document.getElementById('prodDetails').value.trim(),
       };
-      if (!payload.name || !payload.askingPrice) return showToast('Name & asking price required', 'error');
+      if (!payload.name || !payload.askingPrice) return showToast('Product name & asking price required', 'error');
       const res = await fetch(id ? '/api/products/' + id : '/api/products', {
         method: id ? 'PUT' : 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload),
       });
       if (res.ok) {
-        resetProductForm();
+        closeProductStudio();
         showToast('Product saved!');
         loadState(true);
       }
