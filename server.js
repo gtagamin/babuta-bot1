@@ -379,23 +379,40 @@ function buildSystemInstruction() {
     .map((p, idx) => {
       const cvList = Array.isArray(p.colorVariants) ? p.colorVariants : [];
       const imgCount = cvList.length + (Array.isArray(p.images) ? p.images.length : 0) + (p.imageUrl ? 1 : 0);
-      const colorPhotoMap = cvList.length
-        ? `\n   - Color-Specific Photos Available: ${cvList.map((v) => v.color).filter(Boolean).join(', ')}`
-        : '';
-      const adCue = p.adVisualFingerprint
-        ? `\n   - Ad Video / Visual Cues (1-Time Indexed — match customer screenshots against this!): ${p.adVisualFingerprint}`
-        : '';
-      return (
-        `${idx + 1}. [ID: ${p.id}] ${p.name} (${p.category || 'Baby Product'} | ${p.stockStatus || 'In Stock'})\n` +
-        `   - Asking Price: ${p.askingPrice} BDT\n` +
-        `   - Lowest Bargaining Floor Price (STRICT MINIMUM, NEVER GO BELOW): ${p.lowestPrice} BDT\n` +
-        (p.fabric ? `   - Fabric: ${p.fabric}\n` : '') +
-        (p.padding ? `   - Padding/Filling: ${p.padding}\n` : '') +
-        `   - Sizes: ${p.sizes || 'Standard'}\n` +
-        `   - Colors: ${p.colors || 'Assorted'}\n` +
-        `   - Photos Available: ${imgCount > 0 ? `YES (${imgCount} photo(s))` : 'NO'}${colorPhotoMap}\n` +
-        `   - Extra Details: ${p.details || 'N/A'}${adCue}`
-      );
+      const inStockColors = cvList.filter((v) => v.color && v.stock !== 'Out of Stock').map((v) => v.color);
+      const outStockColors = cvList.filter((v) => v.color && v.stock === 'Out of Stock').map((v) => v.color);
+
+      const lines = [
+        `${idx + 1}. [ID: ${p.id}] ${p.name} (${p.category || 'Baby Product'} | ${p.stockStatus || 'In Stock'}${p.sku ? ' | SKU: ' + p.sku : ''})`,
+        `   - Asking Price: ${p.askingPrice} BDT${p.mrpPrice ? ` (MRP: ${p.mrpPrice} BDT)` : ''}`,
+        `   - Lowest Bargaining Floor (STRICT MINIMUM, NEVER GO BELOW): ${p.lowestPrice} BDT`,
+      ];
+      if (p.comboOffer) lines.push(`   - Combo / Multi-Piece Upsell Offer: ${p.comboOffer}`);
+      if (p.wholesalePrice) lines.push(`   - Wholesale / Bulk Info: ${p.wholesalePrice}`);
+      if (p.gender) lines.push(`   - Suitable For: ${p.gender}`);
+      if (p.sizes) lines.push(`   - Sizes: ${p.sizes}`);
+      if (p.ageGroup) lines.push(`   - Age Group: ${p.ageGroup}`);
+      if (p.dimensions) lines.push(`   - Exact Measurements / Size Chart: ${p.dimensions}`);
+      if (p.weightGsm) lines.push(`   - Weight / GSM: ${p.weightGsm}`);
+      if (p.season) lines.push(`   - Season Suitability: ${p.season}`);
+      if (p.fabric) lines.push(`   - Outer Fabric: ${p.fabric}`);
+      if (p.innerLining) lines.push(`   - Inner Lining: ${p.innerLining}`);
+      if (p.padding) lines.push(`   - Padding / Filling: ${p.padding}`);
+      if (p.closureStyle) lines.push(`   - Stitching / Closure / Design: ${p.closureStyle}`);
+      if (p.includedItems) lines.push(`   - Included in Package: ${p.includedItems}`);
+      if (p.notIncluded) lines.push(`   - NOT Included (Clarify if asked): ${p.notIncluded}`);
+      if (p.washCare) lines.push(`   - Wash & Care / Color Fastness: ${p.washCare}`);
+      if (p.colors) lines.push(`   - Colors: ${p.colors}`);
+      if (inStockColors.length) lines.push(`   - Color-Specific Photos Available (In Stock): ${inStockColors.join(', ')}`);
+      if (outStockColors.length) lines.push(`   - Out of Stock Colors (Politely inform unavailable): ${outStockColors.join(', ')}`);
+      lines.push(`   - Total Photos Available: ${imgCount > 0 ? `YES (${imgCount})` : 'NO'}`);
+      if (p.sellingPoints) lines.push(`   - Key Selling Points: ${p.sellingPoints}`);
+      if (p.productFaq) lines.push(`   - Product-Specific Q&A & Objections: ${p.productFaq}`);
+      if (p.returnPolicy) lines.push(`   - Return / Exchange Policy: ${p.returnPolicy}`);
+      if (p.details) lines.push(`   - Additional Details: ${p.details}`);
+      if (p.adVisualFingerprint) lines.push(`   - Ad Video Visual Memory (1-Time Indexed): ${p.adVisualFingerprint}`);
+
+      return lines.join('\n');
     })
     .join('\n\n');
 
@@ -2189,57 +2206,68 @@ app.post('/api/settings', (req, res) => {
   res.json({ success: true, settings: db.settings });
 });
 
-// Products CRUD (Structured Specs + Color-Mapped Photos + 1-Time Ad Video Index)
-app.post('/api/products', (req, res) => {
-  const {
-    name,
-    category = 'Baby Product',
-    stockStatus = 'In Stock',
-    askingPrice,
-    lowestPrice,
-    fabric = '',
-    padding = '',
-    sizes,
-    colors,
-    imageUrl,
-    images,
-    colorVariants,
-    adVideoUrl = '',
-    adVisualFingerprint = '',
-    details,
-  } = req.body || {};
-  if (!name || !askingPrice) {
-    return res.status(400).json({ error: 'Product name and asking price are required.' });
-  }
-  const ask = Number(askingPrice);
-  const low = Math.min(ask, Number(lowestPrice) || ask);
-  const imgArr = Array.isArray(images) ? images.filter(Boolean) : [];
-  const cvArr = Array.isArray(colorVariants)
-    ? colorVariants.filter((v) => v && v.imageUrl).map((v) => ({ color: String(v.color || '').trim(), imageUrl: String(v.imageUrl).trim() }))
-    : [];
-  const derivedColors =
-    String(colors || '').trim() ||
-    [...new Set(cvArr.map((v) => v.color).filter(Boolean))].join(', ');
+// Products CRUD (Master Product Biodata + Color-Mapped Photos + 1-Time Ad Video Index)
+function normalizeProductPayload(b, existing = {}) {
+  const ask = b.askingPrice !== undefined ? Number(b.askingPrice) : existing.askingPrice || 0;
+  const low = b.lowestPrice !== undefined ? Math.min(ask, Number(b.lowestPrice) || ask) : existing.lowestPrice || ask;
+  const imgArr = Array.isArray(b.images) ? b.images.filter(Boolean) : existing.images || [];
+  const cvArr = Array.isArray(b.colorVariants)
+    ? b.colorVariants
+        .filter((v) => v && v.imageUrl)
+        .map((v) => ({
+          color: String(v.color || '').trim(),
+          stock: String(v.stock || 'In Stock').trim(),
+          imageUrl: String(v.imageUrl).trim(),
+        }))
+    : existing.colorVariants || [];
 
-  const product = {
-    id: `prod-${Date.now()}-${crypto.randomInt(100, 999)}`,
-    name: String(name).trim(),
-    category: String(category || 'Baby Product').trim(),
-    stockStatus: String(stockStatus || 'In Stock').trim(),
+  const str = (key, def = '') => (b[key] !== undefined ? String(b[key] || '').trim() : existing[key] ?? def);
+  const derivedColors = str('colors') || [...new Set(cvArr.map((v) => v.color).filter(Boolean))].join(', ');
+
+  return {
+    id: existing.id || `prod-${Date.now()}-${crypto.randomInt(100, 999)}`,
+    name: str('name'),
+    sku: str('sku'),
+    category: str('category', 'Baby Product') || 'Baby Product',
+    brandOrigin: str('brandOrigin', 'BABUTA'),
+    stockStatus: str('stockStatus', 'In Stock') || 'In Stock',
+    gender: str('gender', 'Unisex'),
     askingPrice: ask,
     lowestPrice: low,
-    fabric: String(fabric || '').trim(),
-    padding: String(padding || '').trim(),
-    sizes: String(sizes || '').trim(),
+    mrpPrice: b.mrpPrice !== undefined ? Number(b.mrpPrice) || 0 : existing.mrpPrice || 0,
+    comboOffer: str('comboOffer'),
+    wholesalePrice: str('wholesalePrice'),
+    sizes: str('sizes'),
+    ageGroup: str('ageGroup'),
+    dimensions: str('dimensions'),
+    weightGsm: str('weightGsm'),
+    season: str('season'),
+    fabric: str('fabric'),
+    innerLining: str('innerLining'),
+    padding: str('padding'),
+    closureStyle: str('closureStyle'),
+    includedItems: str('includedItems'),
+    notIncluded: str('notIncluded'),
+    washCare: str('washCare'),
     colors: derivedColors,
-    imageUrl: String(imageUrl || cvArr[0]?.imageUrl || imgArr[0] || '').trim(),
+    imageUrl: str('imageUrl') || cvArr[0]?.imageUrl || imgArr[0] || '',
     images: imgArr,
     colorVariants: cvArr,
-    adVideoUrl: String(adVideoUrl || '').trim(),
-    adVisualFingerprint: String(adVisualFingerprint || '').trim(),
-    details: String(details || '').trim(),
+    adVideoUrl: str('adVideoUrl'),
+    adVisualFingerprint: str('adVisualFingerprint'),
+    sellingPoints: str('sellingPoints'),
+    productFaq: str('productFaq'),
+    returnPolicy: str('returnPolicy'),
+    details: str('details'),
   };
+}
 
+app.post('/api/products', (req, res) => {
+  const b = req.body || {};
+  if (!b.name || !b.askingPrice) {
+    return res.status(400).json({ error: 'Product name and asking price are required.' });
+  }
+  const product = normalizeProductPayload(b);
   db.products.push(product);
   saveData();
   res.json({ success: true, product });
@@ -2249,34 +2277,7 @@ app.put('/api/products/:id', (req, res) => {
   const idx = db.products.findIndex((p) => p.id === req.params.id);
   if (idx === -1) return res.status(404).json({ error: 'Product not found.' });
 
-  const b = req.body || {};
-  const ask = b.askingPrice !== undefined ? Number(b.askingPrice) : db.products[idx].askingPrice;
-  const low = b.lowestPrice !== undefined ? Math.min(ask, Number(b.lowestPrice)) : db.products[idx].lowestPrice;
-  const imgArr = Array.isArray(b.images) ? b.images.filter(Boolean) : db.products[idx].images || [];
-  const cvArr = Array.isArray(b.colorVariants)
-    ? b.colorVariants.filter((v) => v && v.imageUrl).map((v) => ({ color: String(v.color || '').trim(), imageUrl: String(v.imageUrl).trim() }))
-    : db.products[idx].colorVariants || [];
-
-  db.products[idx] = {
-    ...db.products[idx],
-    name: b.name !== undefined ? String(b.name).trim() : db.products[idx].name,
-    category: b.category !== undefined ? String(b.category).trim() : db.products[idx].category || 'Baby Product',
-    stockStatus: b.stockStatus !== undefined ? String(b.stockStatus).trim() : db.products[idx].stockStatus || 'In Stock',
-    askingPrice: ask,
-    lowestPrice: low,
-    fabric: b.fabric !== undefined ? String(b.fabric).trim() : db.products[idx].fabric || '',
-    padding: b.padding !== undefined ? String(b.padding).trim() : db.products[idx].padding || '',
-    sizes: b.sizes !== undefined ? String(b.sizes).trim() : db.products[idx].sizes,
-    colors: b.colors !== undefined ? String(b.colors).trim() : db.products[idx].colors,
-    imageUrl: b.imageUrl !== undefined ? String(b.imageUrl).trim() : cvArr[0]?.imageUrl || imgArr[0] || db.products[idx].imageUrl,
-    images: imgArr,
-    colorVariants: cvArr,
-    adVideoUrl: b.adVideoUrl !== undefined ? String(b.adVideoUrl).trim() : db.products[idx].adVideoUrl || '',
-    adVisualFingerprint:
-      b.adVisualFingerprint !== undefined ? String(b.adVisualFingerprint).trim() : db.products[idx].adVisualFingerprint || '',
-    details: b.details !== undefined ? String(b.details).trim() : db.products[idx].details,
-  };
-
+  db.products[idx] = normalizeProductPayload(req.body || {}, db.products[idx]);
   saveData();
   res.json({ success: true, product: db.products[idx] });
 });
