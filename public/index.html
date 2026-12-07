@@ -853,12 +853,12 @@
           </div>
         </div>
 
-        <!-- Brand Protection & Instant Mobile Push Alerts Card -->
+        <!-- Brand Protection & Instant Telegram Mobile Alerts Card -->
         <div class="bg-white dark:bg-white/[0.04] border border-zinc-200/80 dark:border-white/10 rounded-2xl p-5 space-y-4">
           <div class="flex flex-wrap items-center justify-between gap-2">
             <div>
-              <h3 class="font-display text-sm font-bold">🔔 Instant Mobile Push Alerts (No SIM SMS • 100% Free)</h3>
-              <p class="text-xs text-zinc-500 dark:text-white/50 mt-0.5">ফোনে ফ্রি <strong>ntfy</strong> অ্যাপ ইনস্টল করে নিচের Topic নামটা সাবস্ক্রাইব করলেই — বাজে মেসেজ, নেগেটিভ কমেন্ট বা নতুন অর্ডার এলে ফোনের লক স্ক্রিনে সাথে সাথে কাস্টম নোটিফিকেশন বাজবে!</p>
+              <h3 class="font-display text-sm font-bold">🔔 Instant Mobile Alerts (Telegram Bot • 100% Free &amp; Reliable)</h3>
+              <p class="text-xs text-zinc-500 dark:text-white/50 mt-0.5">বাজে মেসেজ, নেগেটিভ কমেন্ট বা নতুন অর্ডার এলেই ০.৫ সেকেন্ডে আপনার ফোনে Telegram-এ কাস্টম অ্যালার্ট আসবে (Android/iPhone-এ কখনো মিস হয় না)।</p>
             </div>
             <label class="inline-flex items-center gap-2 text-xs font-semibold cursor-pointer select-none">
               <input id="setAutoHideNeg" type="checkbox" checked class="rounded accent-accent-500 w-4 h-4" />
@@ -867,21 +867,20 @@
           </div>
           <div class="grid grid-cols-1 md:grid-cols-12 gap-3">
             <div class="md:col-span-5">
-              <label class="block text-xs text-accent-500 font-semibold mb-1">Your Private Push Topic (ntfy App)</label>
-              <div class="flex gap-2">
-                <input id="setNtfyTopic" type="text" placeholder="babuta-admin-alerts-2026" class="w-full bg-zinc-50 dark:bg-white/[0.05] border border-accent-500/40 rounded-xl px-3 py-2 text-xs font-mono" />
-                <button onclick="copyText('setNtfyTopic')" class="px-3 py-2 rounded-xl border border-zinc-200 dark:border-white/15 text-xs font-semibold">Copy</button>
-              </div>
+              <label class="block text-xs text-accent-500 font-semibold mb-1">Telegram Bot Token (from @BotFather)</label>
+              <input id="setTgToken" type="password" autocomplete="off" placeholder="123456:ABC-DEF..." class="w-full bg-zinc-50 dark:bg-white/[0.05] border border-accent-500/40 rounded-xl px-3 py-2 text-xs font-mono" />
             </div>
             <div class="md:col-span-4">
-              <label class="block text-xs text-zinc-500 dark:text-white/55 mb-1">Optional SIM SMS Phone (Leave empty to skip SMS)</label>
-              <input id="setOwnerPhone" type="text" placeholder="Optional" class="w-full bg-zinc-50 dark:bg-white/[0.05] border border-zinc-200 dark:border-white/10 rounded-xl px-3 py-2 text-xs font-mono" />
+              <label class="block text-xs text-zinc-500 dark:text-white/55 mb-1">Your Telegram Chat ID (from @userinfobot)</label>
+              <input id="setTgChatId" type="text" placeholder="e.g. 5829104721" class="w-full bg-zinc-50 dark:bg-white/[0.05] border border-zinc-200 dark:border-white/10 rounded-xl px-3 py-2 text-xs font-mono" />
+              <input id="setNtfyTopic" type="hidden" />
+              <input id="setOwnerPhone" type="hidden" />
               <input id="setSmsApiKey" type="hidden" />
               <input id="setSmsSenderId" type="hidden" />
             </div>
             <div class="md:col-span-3 flex items-end">
               <button onclick="testOwnerAlert(this)" class="w-full py-2 rounded-xl bg-accent-500 hover:bg-accent-600 text-white text-xs font-semibold transition">
-                🔔 Send Test Push Now
+                🔔 Send Test Alert
               </button>
             </div>
           </div>
@@ -1014,7 +1013,7 @@
     }
 
     function toggleSecretVisibility(show) {
-      ['setGeminiKey', 'setGroqKey', 'setFbToken', 'setIgToken', 'setWaToken', 'setSfApiKey', 'setSfSecretKey', 'setSmsApiKey'].forEach((id) => {
+      ['setGeminiKey', 'setGroqKey', 'setFbToken', 'setIgToken', 'setWaToken', 'setSfApiKey', 'setSfSecretKey', 'setTgToken'].forEach((id) => {
         const el = document.getElementById(id);
         if (el) el.type = show ? 'text' : 'password';
       });
@@ -1070,7 +1069,9 @@
         document.getElementById('setOutsideFee').value = s.outsideDhakaDeliveryCharge ?? 130;
         document.getElementById('setFollowUpMins').value = s.followUpMinutes ?? 30;
         if (document.getElementById('setAutoHideNeg')) document.getElementById('setAutoHideNeg').checked = s.autoHideNegativeComments !== false;
-        if (document.getElementById('setNtfyTopic')) document.getElementById('setNtfyTopic').value = s.ntfyTopic || 'babuta-admin-alerts-2026';
+        if (document.getElementById('setTgToken')) document.getElementById('setTgToken').value = s.telegramBotToken || '';
+        if (document.getElementById('setTgChatId')) document.getElementById('setTgChatId').value = s.telegramChatId || '';
+        if (document.getElementById('setNtfyTopic')) document.getElementById('setNtfyTopic').value = s.ntfyTopic || '';
         if (document.getElementById('setOwnerPhone')) document.getElementById('setOwnerPhone').value = s.ownerAlertPhone || '';
         if (document.getElementById('setSmsApiKey')) document.getElementById('setSmsApiKey').value = s.smsApiKey || '';
         if (document.getElementById('setSmsSenderId')) document.getElementById('setSmsSenderId').value = s.smsSenderId || '8809617613541';
@@ -2070,6 +2071,8 @@
         outsideDhakaDeliveryCharge: Number(document.getElementById('setOutsideFee').value) || 130,
         followUpMinutes: Number(document.getElementById('setFollowUpMins').value) || 30,
         autoHideNegativeComments: Boolean(document.getElementById('setAutoHideNeg')?.checked),
+        telegramBotToken: document.getElementById('setTgToken')?.value || '',
+        telegramChatId: document.getElementById('setTgChatId')?.value || '',
         ntfyTopic: document.getElementById('setNtfyTopic')?.value || '',
         ownerAlertPhone: document.getElementById('setOwnerPhone')?.value || '',
         smsApiKey: document.getElementById('setSmsApiKey')?.value || '',

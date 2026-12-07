@@ -49,7 +49,9 @@ function getDefaultData() {
       customInstructions: '',
       autoAnswerCalls: false,
       autoHideNegativeComments: true,
-      ntfyTopic: process.env.NTFY_TOPIC || 'babuta-admin-alerts-2026',
+      telegramBotToken: process.env.TELEGRAM_BOT_TOKEN || '',
+      telegramChatId: process.env.TELEGRAM_CHAT_ID || '',
+      ntfyTopic: process.env.NTFY_TOPIC || '',
       ownerAlertPhone: process.env.OWNER_ALERT_PHONE || '',
       smsApiKey: process.env.SMS_API_KEY || '',
       smsSenderId: process.env.SMS_SENDER_ID || '8809617613541',
@@ -337,10 +339,31 @@ async function sendOwnerMobileAlert({ title, body, category = 'alert' }) {
   if (db.notifications.length > 40) db.notifications = db.notifications.slice(0, 40);
   saveData();
 
-  // 2. Instant Native Mobile Push Notification via ntfy.sh (100% Free, No SIM SMS, Lock-Screen Sound!)
+  // 2. Instant Telegram Bot Alert (100% Reliable on Android/iOS, Free, Full Bangla Support!)
+  const tgToken = getEffectiveKey('telegramBotToken', 'TELEGRAM_BOT_TOKEN');
+  const tgChatId = (db.settings.telegramChatId || process.env.TELEGRAM_CHAT_ID || '').trim();
+  let tgSent = false;
+  if (tgToken && tgChatId) {
+    try {
+      await axios.post(
+        `https://api.telegram.org/bot${tgToken}/sendMessage`,
+        {
+          chat_id: tgChatId,
+          text: `🔔 ${title}\n\n${body}`,
+        },
+        { timeout: 10000 }
+      );
+      tgSent = true;
+      console.log(`[Owner Alert] Instant Telegram alert sent to chat ${tgChatId}`);
+    } catch (err) {
+      console.error('[Telegram Alert Error]:', err.response?.data || err.message);
+    }
+  }
+
+  // 3. Optional ntfy.sh push (only if configured)
   const ntfyTopic = (db.settings.ntfyTopic || process.env.NTFY_TOPIC || '').trim();
-  let pushSent = false;
-  if (ntfyTopic) {
+  let pushSent = tgSent;
+  if (!tgSent && ntfyTopic) {
     try {
       const priority = category.includes('negative') ? 'high' : 'default';
       const tags = category === 'order' ? 'shopping_bags,tada' : category.includes('negative') ? 'rotating_light,warning' : 'bell';
@@ -385,6 +408,7 @@ async function sendOwnerMobileAlert({ title, body, category = 'alert' }) {
     }
   }
 
+  if (tgSent) return { via: 'telegram' };
   if (pushSent) return { via: 'mobile_push' };
 
   // 3. Free Fallback: Send alert to Owner's own Facebook Messenger PSID (if configured)
@@ -2341,6 +2365,8 @@ app.post('/api/settings', (req, res) => {
     'customInstructions',
     'autoAnswerCalls',
     'autoHideNegativeComments',
+    'telegramBotToken',
+    'telegramChatId',
     'ntfyTopic',
     'ownerAlertPhone',
     'smsApiKey',
