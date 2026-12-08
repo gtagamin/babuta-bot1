@@ -1633,6 +1633,87 @@ async function handleMessengerEvent(event) {
   }
 }
 
+async function autoProcessNewComment(commentRecord) {
+  if (!commentRecord || !commentRecord.id || !commentRecord.message) return;
+  if (commentRecord.autoProcessed) return;
+  commentRecord.autoProcessed = true;
+
+  // 1. Brand Protection: Negative / Abusive comment -> Auto-Hide + Instant Telegram Alert!
+  if (isNegativeOrAbusiveText(commentRecord.message)) {
+    commentRecord.isNegative = true;
+    let hidden = false;
+    if (db.settings.autoHideNegativeComments !== false && !commentRecord.hidden) {
+      hidden = await hideFacebookComment(commentRecord.id);
+      if (hidden) commentRecord.hidden = true;
+    }
+    sendOwnerMobileAlert({
+      category: 'negative_comment',
+      title: `🛡️ পেজ পোস্টে নেগেটিভ কমেন্ট (${commentRecord.senderName})${hidden ? ' [Auto-Hidden]' : ''}`,
+      body: `কমেন্ট: "${String(commentRecord.message).slice(0, 180)}"`,
+    }).catch(() => {});
+    saveData();
+    if (hidden) return;
+  }
+
+  if (!db.settings.commentReplyEnabled) {
+    saveData();
+    return;
+  }
+
+  // Skip if already replied
+  if ((commentRecord.publicReplies && commentRecord.publicReplies.length > 0) || commentRecord.autoReplied) {
+    saveData();
+    return;
+  }
+
+  try {
+    const matchedProd = matchProductForComment(commentRecord.postId, commentRecord.postCaption, commentRecord.message);
+    const publicReply = pickPublicInboxReply(commentRecord.senderName);
+    const inboxMessage = buildCommentInboxProductMessage(commentRecord.senderName, matchedProd);
+
+    // 1. Auto-Like the customer's comment
+    await likeFacebookComment(commentRecord.id, true)
+      .then(() => { commentRecord.liked = true; })
+      .catch(() => {});
+
+    // 2. Public reply: ONLY "ইনবক্স চেক করুন 📩" (NEVER reveal price publicly!)
+    await replyToFbCommentPublic(commentRecord.id, publicReply)
+      .then(() => {
+        if (!Array.isArray(commentRecord.publicReplies)) commentRecord.publicReplies = [];
+        commentRecord.publicReplies.push({ text: publicReply, by: 'ai', at: new Date().toISOString() });
+        commentRecord.autoReplied = true;
+      })
+      .catch((e) => console.error('[FB Comment Public Reply Error]:', e.response?.data || e.message));
+
+    // 3. Private Inbox DM: Product details + Price + Photos + "আর কিছু জানতে চাচ্ছেন?"
+    await sendFbCommentPrivateReply(commentRecord.id, inboxMessage, matchedProd)
+      .then((r) => {
+        if (r.recipientPsid) commentRecord.recipientPsid = r.recipientPsid;
+        if (!Array.isArray(commentRecord.privateMessages)) commentRecord.privateMessages = [];
+        commentRecord.privateMessages.push({
+          text: inboxMessage + (r.photosSent ? `\n[📷 ${r.photosSent}টি প্রোডাক্টের ছবি পাঠানো হয়েছে]` : ''),
+          by: 'ai',
+          at: new Date().toISOString(),
+        });
+      })
+      .catch((e) => console.error('[FB Comment Private Reply Error]:', e.response?.data || e.message));
+
+    saveData();
+    logActivity('comments', `Auto-Handled FB Comment (${commentRecord.senderName})`, `Liked + Replied + Inbox DM (${matchedProd?.name || 'BABUTA'})`);
+
+    addChatLog({
+      channel: 'fb_comment',
+      senderId: commentRecord.senderId || commentRecord.id,
+      senderName: commentRecord.senderName,
+      direction: 'out',
+      message: `[Public] ${publicReply}\n[Inbox] ${inboxMessage}`,
+      meta: { commentId: commentRecord.id, matchedProductId: matchedProd?.id || null },
+    });
+  } catch (err) {
+    console.error('[FB Comment Auto-Process Error]:', err.response?.data || err.message);
+  }
+}
+
 async function handleFbCommentEvent(pageId, changeValue) {
   if (changeValue.item !== 'comment' || changeValue.verb !== 'add') return;
 
@@ -1680,68 +1761,7 @@ async function handleFbCommentEvent(pageId, changeValue) {
     meta: { commentId, postId },
   });
 
-  // Brand Protection: Detect Negative / Abusive Facebook Post Comments!
-  if (isNegativeOrAbusiveText(commentText)) {
-    let hidden = false;
-    if (db.settings.autoHideNegativeComments !== false) {
-      hidden = await hideFacebookComment(commentId);
-      if (hidden) {
-        commentRecord.hidden = true;
-        saveData();
-      }
-    }
-    sendOwnerMobileAlert({
-      category: 'negative_comment',
-      title: `🛡️ পেজ পোস্টে নেগেটিভ কমেন্ট (${commenterName})${hidden ? ' [Auto-Hidden]' : ''}`,
-      body: `কমেন্ট: "${String(commentText).slice(0, 180)}"`,
-    }).catch(() => {});
-    if (hidden) return;
-  }
-
-  if (!db.settings.commentReplyEnabled) return;
-
-  try {
-    const matchedProd = matchProductForComment(postId, commentRecord.postCaption, commentText);
-    const publicReply = pickPublicInboxReply(commenterName);
-    const inboxMessage = buildCommentInboxProductMessage(commenterName, matchedProd);
-
-    // 1. Auto-Like the customer's comment
-    await likeFacebookComment(commentId, true)
-      .then(() => { commentRecord.liked = true; })
-      .catch(() => {});
-
-    // 2. Public reply: ONLY "ইনবক্স চেক করুন 📩" (NEVER reveal price publicly!)
-    await replyToFbCommentPublic(commentId, publicReply)
-      .then(() => {
-        commentRecord.publicReplies.push({ text: publicReply, by: 'ai', at: new Date().toISOString() });
-        commentRecord.autoReplied = true;
-      })
-      .catch((e) => console.error('[FB Comment Public Reply Error]:', e.response?.data || e.message));
-
-    // 3. Private Inbox DM: Product details + Price + Photos + "আর কিছু জানতে চাচ্ছেন?"
-    await sendFbCommentPrivateReply(commentId, inboxMessage, matchedProd)
-      .then((r) => {
-        commentRecord.privateMessages.push({
-          text: inboxMessage + (r.photosSent ? `\n[📷 ${r.photosSent}টি প্রোডাক্টের ছবি পাঠানো হয়েছে]` : ''),
-          by: 'ai',
-          at: new Date().toISOString(),
-        });
-      })
-      .catch((e) => console.error('[FB Comment Private Reply Error]:', e.response?.data || e.message));
-
-    saveData();
-
-    addChatLog({
-      channel: 'fb_comment',
-      senderId: commenterId || commentId,
-      senderName: commenterName,
-      direction: 'out',
-      message: `[Public] ${publicReply}\n[Inbox] ${inboxMessage}`,
-      meta: { commentId, matchedProductId: matchedProd?.id || null },
-    });
-  } catch (err) {
-    console.error('[FB Comment Handler Error]:', err.response?.data || err.message);
-  }
+  await autoProcessNewComment(commentRecord);
 }
 
 async function handleInstagramEvent(event) {
@@ -3559,7 +3579,7 @@ async function syncFacebookCommentsInternal() {
         continue;
       }
 
-      db.comments.push({
+      const newRec = {
         id: c.id,
         postId: p.id,
         postCaption: p.message || '(Facebook Post)',
@@ -3574,8 +3594,15 @@ async function syncFacebookCommentsInternal() {
         autoReplied: repliesFromPage.length > 0,
         publicReplies: repliesFromPage,
         privateMessages: [],
-      });
+      };
+      db.comments.push(newRec);
       added++;
+
+      // Fully automate BRAND-NEW comments (within last 10 mins) even if webhook was missed or app is in Dev Mode!
+      const ageMs = Date.now() - new Date(newRec.createdAt).getTime();
+      if (ageMs >= 0 && ageMs <= 10 * 60 * 1000 && repliesFromPage.length === 0 && !newRec.hidden) {
+        autoProcessNewComment(newRec).catch(() => {});
+      }
     }
   }
 
@@ -3585,10 +3612,10 @@ async function syncFacebookCommentsInternal() {
   return { success: true, totalFound, added };
 }
 
-// Auto-sync Facebook Page comments silently every 60 seconds so new comments always appear automatically
+// Auto-sync Facebook Page comments silently every 30 seconds so new comments are fully automated
 setInterval(() => {
   syncFacebookCommentsInternal().catch(() => {});
-}, 60 * 1000);
+}, 30 * 1000);
 
 app.post('/api/comments/sync-fb', async (req, res) => {
   const token = getEffectiveKey('fbPageToken', 'FB_PAGE_TOKEN');
