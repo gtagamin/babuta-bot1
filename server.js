@@ -34,6 +34,7 @@ function getDefaultData() {
       commentReplyEnabled: true,
       autoSteadfast: false,
       verifyToken: process.env.VERIFY_TOKEN || 'babuta_secret_2026',
+      adminPassword: process.env.ADMIN_PASSWORD || 'babuta2026',
       geminiApiKey: process.env.GEMINI_API_KEY || '',
       groqApiKey: process.env.GROQ_API_KEY || '',
       fbPageToken: process.env.FB_PAGE_TOKEN || '',
@@ -2000,6 +2001,53 @@ async function runFollowUpCheck() {
 setInterval(runFollowUpCheck, 60 * 1000);
 
 // ============================================================================
+// ADMIN AUTHENTICATION (PASSWORD / PIN LOCK FOR RENDER.COM SECURITY)
+// ============================================================================
+
+function getAdminPassword() {
+  return (db.settings.adminPassword || process.env.ADMIN_PASSWORD || 'babuta2026').trim();
+}
+
+function makeAdminToken(password) {
+  return crypto.createHmac('sha256', password).update('babuta-admin-session-v1').digest('hex');
+}
+
+function isValidAdminToken(token) {
+  if (!token) return false;
+  return token === makeAdminToken(getAdminPassword());
+}
+
+app.post('/api/auth/login', (req, res) => {
+  const { password } = req.body || {};
+  if (String(password || '').trim() === getAdminPassword()) {
+    return res.json({ success: true, token: makeAdminToken(getAdminPassword()) });
+  }
+  return res.status(401).json({ success: false, error: 'ভুল পাসওয়ার্ড! আবার চেষ্টা করুন।' });
+});
+
+app.get('/api/auth/check', (req, res) => {
+  const token = req.headers['x-admin-token'] || req.query.token || '';
+  res.json({ authenticated: isValidAdminToken(token) });
+});
+
+// Protect all /api/* admin endpoints (public webhook /health /call stay open)
+app.use('/api', (req, res, next) => {
+  if (
+    req.path === '/auth/login' ||
+    req.path === '/auth/check' ||
+    req.path === '/tts' ||
+    req.path.startsWith('/calls/')
+  ) {
+    return next();
+  }
+  const token = req.headers['x-admin-token'] || req.query.token || '';
+  if (!isValidAdminToken(token)) {
+    return res.status(401).json({ success: false, error: 'Unauthorized — Admin login required.' });
+  }
+  next();
+});
+
+// ============================================================================
 // DASHBOARD REST API
 // ============================================================================
 
@@ -2450,6 +2498,7 @@ app.post('/api/settings', (req, res) => {
     'commentReplyEnabled',
     'autoSteadfast',
     'verifyToken',
+    'adminPassword',
     'geminiApiKey',
     'groqApiKey',
     'fbPageToken',

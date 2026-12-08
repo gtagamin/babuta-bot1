@@ -49,6 +49,29 @@
 </head>
 <body class="bg-[#F7F6F3] dark:bg-warm-950 text-zinc-900 dark:text-[#F5F4F0] min-h-screen flex">
 
+  <!-- Admin Password Lock Screen Overlay -->
+  <div id="authLockScreen" class="fixed inset-0 z-50 bg-[#F7F6F3] dark:bg-warm-950 flex items-center justify-center p-4">
+    <div class="w-full max-w-sm bg-white dark:bg-warm-900 border border-zinc-200 dark:border-white/10 rounded-3xl p-7 shadow-2xl space-y-6 text-center">
+      <div class="flex flex-col items-center space-y-3">
+        <img src="/babuta-logo.jpg" alt="BABUTA" class="w-20 h-20 rounded-full object-cover ring-4 ring-accent-500/25 shadow-lg" />
+        <div>
+          <h2 class="font-display text-xl font-bold text-zinc-900 dark:text-white">BABUTA AI Pro</h2>
+          <p class="text-xs text-zinc-500 dark:text-white/50 mt-0.5">Admin Dashboard Locked — Enter Password</p>
+        </div>
+      </div>
+      <form onsubmit="submitAdminLogin(event)" class="space-y-3 text-left">
+        <div>
+          <label class="block text-xs font-medium text-zinc-500 dark:text-white/55 mb-1">Admin Password</label>
+          <input id="adminPasswordInput" type="password" placeholder="Enter password..." autofocus class="w-full bg-zinc-50 dark:bg-white/[0.05] border border-zinc-200 dark:border-white/15 rounded-xl px-4 py-2.5 text-sm focus:outline-none focus:border-accent-500" />
+        </div>
+        <div id="authErrorMsg" class="hidden text-xs text-red-400 font-medium"></div>
+        <button id="btnAdminUnlock" type="submit" class="w-full py-2.5 rounded-xl bg-accent-500 hover:bg-accent-600 text-white text-sm font-semibold shadow-sm transition">
+          🔒 Unlock Dashboard
+        </button>
+      </form>
+    </div>
+  </div>
+
   <!-- Toast -->
   <div id="toast" class="fixed bottom-5 right-5 z-50 hidden max-w-sm px-4 py-3 rounded-2xl shadow-2xl border text-xs font-medium transition-all"></div>
 
@@ -133,6 +156,11 @@
         </div>
         <div class="text-[11px] text-zinc-500 dark:text-white/45 mt-0.5">Instant + 3-Layer Failover</div>
       </div>
+
+      <button onclick="logoutAdmin()" class="w-full flex items-center justify-between px-3 py-2 rounded-xl text-xs font-medium text-zinc-600 dark:text-white/55 hover:bg-red-500/10 hover:text-red-400 transition">
+        <span>Lock Dashboard</span>
+        <span>🔒</span>
+      </button>
 
       <button onclick="toggleTheme()" class="w-full flex items-center justify-between px-3 py-2 rounded-xl text-xs font-medium text-zinc-600 dark:text-white/55 hover:bg-zinc-100 dark:hover:bg-white/[0.05] transition">
         <span id="themeLabel">Switch to Light Mode</span>
@@ -519,7 +547,7 @@
           </div>
 
           <div class="flex flex-wrap items-center gap-2">
-            <a href="/api/orders/export/csv" class="px-3 py-1.5 rounded-xl border border-zinc-200 dark:border-white/15 bg-white dark:bg-white/[0.04] hover:bg-zinc-50 dark:hover:bg-white/[0.08] text-xs font-semibold transition">
+            <a id="btnExportCsv" href="/api/orders/export/csv" class="px-3 py-1.5 rounded-xl border border-zinc-200 dark:border-white/15 bg-white dark:bg-white/[0.04] hover:bg-zinc-50 dark:hover:bg-white/[0.08] text-xs font-semibold transition">
               ⬇ Export Excel (CSV)
             </a>
             <button onclick="bulkSendSteadfast(this)" class="px-3.5 py-1.5 rounded-xl bg-accent-500 hover:bg-accent-600 text-white text-xs font-semibold shadow-sm transition">
@@ -956,6 +984,10 @@
               <input id="setSfSecretKey" type="password" autocomplete="off" class="w-full bg-zinc-50 dark:bg-white/[0.05] border border-zinc-200 dark:border-white/10 rounded-xl px-3 py-2 text-xs font-mono" />
             </div>
             <div>
+              <label class="block text-xs text-zinc-500 dark:text-white/55 mb-1">Admin Dashboard Password (Login Lock)</label>
+              <input id="setAdminPassword" type="password" autocomplete="off" placeholder="babuta2026" class="w-full bg-zinc-50 dark:bg-white/[0.05] border border-accent-500/30 rounded-xl px-3 py-2 text-xs font-mono" />
+            </div>
+            <div>
               <label class="block text-xs text-zinc-500 dark:text-white/55 mb-1">Public App URL (Render.com URL)</label>
               <input id="setPublicBaseUrl" type="url" placeholder="https://babuta-ai.onrender.com" class="w-full bg-zinc-50 dark:bg-white/[0.05] border border-zinc-200 dark:border-white/10 rounded-xl px-3 py-2 text-xs font-mono" />
             </div>
@@ -1019,6 +1051,75 @@
   </div>
 
   <script>
+    // Automatically attach Admin Auth Token to every /api/* fetch call
+    const _origFetch = window.fetch.bind(window);
+    window.fetch = function (input, init = {}) {
+      const url = typeof input === 'string' ? input : input?.url || '';
+      if (url.startsWith('/api/')) {
+        const token = localStorage.getItem('babuta_admin_token') || '';
+        const headers = new Headers(init.headers || {});
+        if (token) headers.set('x-admin-token', token);
+        init = { ...init, headers };
+      }
+      return _origFetch(input, init).then((res) => {
+        if (res.status === 401 && url.startsWith('/api/') && !url.includes('/auth/')) {
+          document.getElementById('authLockScreen')?.classList.remove('hidden');
+        }
+        return res;
+      });
+    };
+
+    async function checkAdminSession() {
+      const token = localStorage.getItem('babuta_admin_token') || '';
+      if (!token) {
+        document.getElementById('authLockScreen').classList.remove('hidden');
+        return false;
+      }
+      try {
+        const res = await _origFetch('/api/auth/check', { headers: { 'x-admin-token': token } });
+        const data = await res.json();
+        if (data.authenticated) {
+          document.getElementById('authLockScreen').classList.add('hidden');
+          const csvBtn = document.getElementById('btnExportCsv');
+          if (csvBtn) csvBtn.href = '/api/orders/export/csv?token=' + encodeURIComponent(token);
+          return true;
+        }
+      } catch {}
+      localStorage.removeItem('babuta_admin_token');
+      document.getElementById('authLockScreen').classList.remove('hidden');
+      return false;
+    }
+
+    async function submitAdminLogin(e) {
+      e.preventDefault();
+      const pw = document.getElementById('adminPasswordInput').value;
+      const errEl = document.getElementById('authErrorMsg');
+      errEl.classList.add('hidden');
+      const res = await _origFetch('/api/auth/login', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ password: pw }),
+      });
+      const data = await res.json();
+      if (res.ok && data.success && data.token) {
+        localStorage.setItem('babuta_admin_token', data.token);
+        document.getElementById('adminPasswordInput').value = '';
+        document.getElementById('authLockScreen').classList.add('hidden');
+        const csvBtn = document.getElementById('btnExportCsv');
+        if (csvBtn) csvBtn.href = '/api/orders/export/csv?token=' + encodeURIComponent(data.token);
+        loadState();
+      } else {
+        errEl.textContent = data.error || 'Wrong password';
+        errEl.classList.remove('hidden');
+      }
+    }
+
+    function logoutAdmin() {
+      localStorage.removeItem('babuta_admin_token');
+      document.getElementById('authLockScreen').classList.remove('hidden');
+      document.getElementById('adminPasswordInput').focus();
+    }
+
     let appState = { settings: {}, trainingRules: [], products: [], orders: [], conversations: [], stats: {} };
     let currentTab = 'overview';
     let selectedConvKey = null;
@@ -1144,7 +1245,7 @@
     }
 
     function toggleSecretVisibility(show) {
-      ['setGeminiKey', 'setGroqKey', 'setFbToken', 'setIgToken', 'setWaToken', 'setSfApiKey', 'setSfSecretKey', 'setTgToken'].forEach((id) => {
+      ['setGeminiKey', 'setGroqKey', 'setFbToken', 'setIgToken', 'setWaToken', 'setSfApiKey', 'setSfSecretKey', 'setTgToken', 'setAdminPassword'].forEach((id) => {
         const el = document.getElementById(id);
         if (el) el.type = show ? 'text' : 'password';
       });
@@ -1195,6 +1296,7 @@
         document.getElementById('setWaPhoneId').value = s.waPhoneNumberId || '';
         document.getElementById('setSfApiKey').value = s.steadfastApiKey || '';
         document.getElementById('setSfSecretKey').value = s.steadfastSecretKey || '';
+        if (document.getElementById('setAdminPassword')) document.getElementById('setAdminPassword').value = s.adminPassword || 'babuta2026';
         document.getElementById('setPublicBaseUrl').value = s.publicBaseUrl || '';
         document.getElementById('setDhakaFee').value = s.dhakaDeliveryCharge ?? 70;
         document.getElementById('setOutsideFee').value = s.outsideDhakaDeliveryCharge ?? 130;
@@ -2355,6 +2457,7 @@
         waPhoneNumberId: document.getElementById('setWaPhoneId').value,
         steadfastApiKey: document.getElementById('setSfApiKey').value,
         steadfastSecretKey: document.getElementById('setSfSecretKey').value,
+        adminPassword: document.getElementById('setAdminPassword')?.value || 'babuta2026',
         publicBaseUrl: document.getElementById('setPublicBaseUrl').value,
         customInstructions: document.getElementById('setCustomInstructions').value,
         dhakaDeliveryCharge: Number(document.getElementById('setDhakaFee').value) || 70,
@@ -2484,8 +2587,10 @@
       const s = document.getElementById('inboxSearch');
       if (s && s.value === 'babuta_secret_2026') { s.value = ''; renderInboxList(); }
     }, 500);
-    loadState();
-    setInterval(() => loadState(true), 5000);
+    checkAdminSession().then((ok) => { if (ok) loadState(); });
+    setInterval(() => {
+      if (localStorage.getItem('babuta_admin_token')) loadState(true);
+    }, 5000);
   </script>
 </body>
 </html>
