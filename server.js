@@ -3544,23 +3544,49 @@ async function syncFacebookCommentsInternal() {
   });
   const pageId = meRes.data?.id || '';
 
-  const postsRes = await axios.get(`https://graph.facebook.com/${GRAPH_API_VERSION}/me/posts`, {
-    params: {
-      fields: 'id,message,full_picture,permalink_url,created_time,comments.limit(25){id,from,message,created_time,is_hidden,comments.limit(5){id,from,message,created_time}}',
-      limit: 20,
-      access_token: token,
-    },
-    timeout: 20000,
-  });
+  const [postsRes, videosRes] = await Promise.all([
+    axios.get(`https://graph.facebook.com/${GRAPH_API_VERSION}/me/posts`, {
+      params: {
+        fields: 'id,message,full_picture,permalink_url,created_time,comments.order(reverse_chronological).limit(25){id,from,message,created_time,is_hidden,comments.limit(5){id,from,message,created_time}}',
+        limit: 20,
+        access_token: token,
+      },
+      timeout: 20000,
+    }),
+    axios.get(`https://graph.facebook.com/${GRAPH_API_VERSION}/me/videos`, {
+      params: {
+        fields: 'id,description,picture,permalink_url,created_time,comments.order(reverse_chronological).limit(20){id,from,message,created_time,is_hidden,comments.limit(5){id,from,message,created_time}}',
+        limit: 15,
+        access_token: token,
+      },
+      timeout: 20000,
+    }).catch(() => ({ data: { data: [] } })),
+  ]);
 
   if (!Array.isArray(db.comments)) db.comments = [];
   const existingMap = new Map(db.comments.map((c) => [c.id, c]));
   let added = 0;
   let totalFound = 0;
 
-  const posts = postsRes.data?.data || [];
-  for (const p of posts) {
-    const comments = p.comments?.data || [];
+  const sources = [
+    ...(postsRes.data?.data || []).map((p) => ({
+      id: p.id,
+      caption: p.message || '(Facebook Post)',
+      image: p.full_picture || '',
+      url: p.permalink_url || `https://www.facebook.com/${p.id}`,
+      comments: p.comments?.data || [],
+    })),
+    ...(videosRes.data?.data || []).map((v) => ({
+      id: v.id,
+      caption: v.description || '(Facebook Reel/Video)',
+      image: v.picture || '',
+      url: v.permalink_url ? (v.permalink_url.startsWith('http') ? v.permalink_url : `https://www.facebook.com${v.permalink_url}`) : `https://www.facebook.com/${v.id}`,
+      comments: v.comments?.data || [],
+    })),
+  ];
+
+  for (const p of sources) {
+    const comments = p.comments;
     for (const c of comments) {
       if (!c.id || !c.message) continue;
       if (c.from?.id && pageId && c.from.id === pageId) continue;
@@ -3572,9 +3598,9 @@ async function syncFacebookCommentsInternal() {
 
       if (existingMap.has(c.id)) {
         const ex = existingMap.get(c.id);
-        if (!ex.postCaption && p.message) ex.postCaption = p.message;
-        if (!ex.postImage && p.full_picture) ex.postImage = p.full_picture;
-        if (!ex.postUrl && p.permalink_url) ex.postUrl = p.permalink_url;
+        if (!ex.postCaption && p.caption) ex.postCaption = p.caption;
+        if (!ex.postImage && p.image) ex.postImage = p.image;
+        if (!ex.postUrl && p.url) ex.postUrl = p.url;
         if (c.is_hidden !== undefined) ex.hidden = Boolean(c.is_hidden);
         continue;
       }
@@ -3582,9 +3608,9 @@ async function syncFacebookCommentsInternal() {
       const newRec = {
         id: c.id,
         postId: p.id,
-        postCaption: p.message || '(Facebook Post)',
-        postImage: p.full_picture || '',
-        postUrl: p.permalink_url || `https://www.facebook.com/${p.id}`,
+        postCaption: p.caption,
+        postImage: p.image,
+        postUrl: p.url,
         senderId: c.from?.id || c.id,
         senderName: c.from?.name || 'Facebook User',
         message: c.message,
