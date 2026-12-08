@@ -3174,22 +3174,60 @@ app.post('/api/content/sync-fb', async (req, res) => {
   if (!token) return res.status(400).json({ success: false, error: 'Facebook Page Token is missing.' });
 
   try {
-    const postRes = await axios.get(`https://graph.facebook.com/${GRAPH_API_VERSION}/me/posts`, {
-      params: {
-        fields: 'id,message,full_picture,created_time,permalink_url,attachments{media_type,type,url}',
-        limit: 20,
-        access_token: token,
-      },
-      timeout: 15000,
-    });
+    const [postRes, videoRes] = await Promise.allSettled([
+      axios.get(`https://graph.facebook.com/${GRAPH_API_VERSION}/me/posts`, {
+        params: {
+          fields: 'id,message,full_picture,created_time,permalink_url,attachments{media_type,type,url}',
+          limit: 20,
+          access_token: token,
+        },
+        timeout: 15000,
+      }),
+      axios.get(`https://graph.facebook.com/${GRAPH_API_VERSION}/me/videos`, {
+        params: {
+          fields: 'id,description,title,picture,source,created_time,permalink_url',
+          limit: 20,
+          access_token: token,
+        },
+        timeout: 15000,
+      }),
+    ]);
 
-    const posts = postRes.data?.data || [];
+    if (postRes.status === 'rejected' && videoRes.status === 'rejected') {
+      const errMsg = postRes.reason?.response?.data?.error?.message || postRes.reason?.message || 'FB sync failed';
+      return res.status(400).json({ success: false, error: errMsg });
+    }
+
+    const posts = postRes.status === 'fulfilled' ? postRes.value.data?.data || [] : [];
+    const videos = videoRes.status === 'fulfilled' ? videoRes.value.data?.data || [] : [];
+
     if (!Array.isArray(db.trainedContent)) db.trainedContent = [];
     const existingIds = new Set(db.trainedContent.map((c) => c.fbPostId).filter(Boolean));
     let added = 0;
 
+    for (const v of videos) {
+      if (!v.id || existingIds.has(v.id)) continue;
+      existingIds.add(v.id);
+      db.trainedContent.unshift({
+        id: `cnt-${Date.now()}-${crypto.randomInt(100, 999)}`,
+        fbPostId: v.id,
+        source: 'facebook',
+        mediaType: 'reel',
+        mediaUrl: v.picture || v.source || '',
+        videoSourceUrl: v.source || '',
+        caption: v.description || v.title || '(Facebook Reel / Video)',
+        permalinkUrl: v.permalink_url ? (v.permalink_url.startsWith('http') ? v.permalink_url : 'https://facebook.com' + v.permalink_url) : '',
+        createdAt: v.created_time || new Date().toISOString(),
+        linkedProductId: '',
+        visualMemory: '',
+        trained: false,
+      });
+      added++;
+    }
+
     for (const p of posts) {
       if (!p.id || existingIds.has(p.id)) continue;
+      existingIds.add(p.id);
       const att = p.attachments?.data?.[0];
       const mediaType = /video|reel/i.test(att?.media_type || att?.type || '') ? 'reel' : 'photo';
       db.trainedContent.unshift({
@@ -3209,8 +3247,9 @@ app.post('/api/content/sync-fb', async (req, res) => {
     }
 
     saveData();
-    logActivity('content', `Synced Facebook Page Posts`, `Found ${posts.length} posts, added ${added} new items for Content Training.`);
-    res.json({ success: true, totalFound: posts.length, added });
+    const totalFound = posts.length + videos.length;
+    logActivity('content', `Synced Facebook Page Posts & Reels`, `Found ${posts.length} posts & ${videos.length} videos/reels (${added} new).`);
+    res.json({ success: true, totalFound, postsCount: posts.length, videosCount: videos.length, added });
   } catch (err) {
     res.status(400).json({ success: false, error: err.response?.data?.error?.message || err.message });
   }
