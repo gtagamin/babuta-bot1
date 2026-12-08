@@ -84,6 +84,13 @@
           <span id="badgeChats" class="text-[11px] px-1.5 py-0.5 rounded-md bg-zinc-100 dark:bg-white/10 text-zinc-600 dark:text-white/70 font-medium">0</span>
         </button>
 
+        <button onclick="switchTab('campaigns')" id="nav-campaigns" class="nav-item w-full flex items-center justify-between px-3 py-2.5 rounded-xl text-sm font-medium transition">
+          <span class="flex items-center gap-2.5">
+            <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M11 5.882V19.24a1.76 1.76 0 01-3.417.592l-2.147-6.15M18 13a3 3 0 100-6M5.436 13.683A4.001 4.001 0 017 6h1.832c4.1 0 7.625-1.234 9.168-3v14c-1.543-1.766-5.067-3-9.168-3H7a3.988 3.988 0 01-1.564-.317z"/></svg>
+            <span data-i18n="nav_campaigns">Campaigns &amp; Filter</span>
+          </span>
+        </button>
+
         <button onclick="switchTab('orders')" id="nav-orders" class="nav-item w-full flex items-center justify-between px-3 py-2.5 rounded-xl text-sm font-medium transition">
           <span class="flex items-center gap-2.5">
             <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M16 11V7a4 4 0 00-8 0v4M5 9h14l1 12H4L5 9z"/></svg>
@@ -143,6 +150,7 @@
         <select onchange="switchTab(this.value)" id="mobileNav" class="md:hidden bg-zinc-100 dark:bg-warm-900 text-xs font-medium rounded-lg px-2.5 py-1.5 border border-zinc-200 dark:border-white/10">
           <option value="overview">Overview</option>
           <option value="inbox">Live Inbox</option>
+          <option value="campaigns">Campaigns &amp; Filter</option>
           <option value="orders">Orders</option>
           <option value="products">Products</option>
           <option value="training">AI Training</option>
@@ -326,11 +334,19 @@
                 <button id="btnPinConv" onclick="togglePinConversation()" class="px-2.5 py-1.5 rounded-lg border border-zinc-200 dark:border-white/15 text-xs font-medium transition">
                   Pin
                 </button>
-                <select id="convTagSelect" onchange="updateConversationTag(this.value)" class="px-2.5 py-1.5 rounded-lg border border-zinc-200 dark:border-white/15 bg-white dark:bg-warm-850 text-xs font-medium focus:outline-none">
+                <select id="convTagSelect" onchange="updateConversationTag(this.value)" class="px-2 py-1.5 rounded-lg border border-zinc-200 dark:border-white/15 bg-white dark:bg-warm-850 text-xs font-medium focus:outline-none">
                   <option value="processing">Processing</option>
                   <option value="sold">Sold</option>
                   <option value="followup">Follow-up</option>
                   <option value="cancelled">Cancelled</option>
+                </select>
+                <select id="convAgeSelect" onchange="updateConversationAge(this.value)" title="Baby Age Group" class="px-2 py-1.5 rounded-lg border border-zinc-200 dark:border-white/15 bg-white dark:bg-warm-850 text-xs font-medium focus:outline-none">
+                  <option value="">Age: Any</option>
+                  <option value="0-12m">0-12 Months</option>
+                  <option value="1-3y">1-3 Years</option>
+                  <option value="3-5y">3-5 Years</option>
+                  <option value="5-8y">5-8 Years</option>
+                  <option value="9-12y">9-12 Years</option>
                 </select>
                 <label class="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-zinc-200 dark:border-white/15 bg-zinc-50 dark:bg-white/[0.04] cursor-pointer select-none">
                   <span id="perChatAiLabel" class="text-[11px] font-semibold">AI: ON</span>
@@ -371,6 +387,118 @@
                 </button>
               </div>
             </form>
+          </div>
+        </div>
+      </section>
+
+      <!-- ================================================================ -->
+      <!-- TAB 1B: CUSTOMER SEGMENTATION & BULK RETARGETING CAMPAIGNS       -->
+      <!-- ================================================================ -->
+      <section id="tab-campaigns" class="tab-panel hidden space-y-5">
+        <div class="grid grid-cols-1 lg:grid-cols-12 gap-6">
+
+          <!-- Left: Smart Audience Filter & Matched Customers -->
+          <div class="lg:col-span-5 bg-white dark:bg-white/[0.04] border border-zinc-200/80 dark:border-white/10 rounded-2xl p-5 space-y-4">
+            <div class="flex items-center justify-between">
+              <h2 class="font-display text-sm font-bold">1. Smart Customer Filter</h2>
+              <span id="cmpMatchedCount" class="px-2.5 py-0.5 rounded-full text-xs font-bold bg-accent-500/15 text-accent-500">0 Matched</span>
+            </div>
+
+            <div class="grid grid-cols-2 gap-3">
+              <div>
+                <label class="block text-[11px] text-zinc-500 dark:text-white/55 mb-1">Customer Type</label>
+                <select id="cmpFilterType" onchange="renderCampaignAudience()" class="w-full bg-zinc-50 dark:bg-warm-900 border border-zinc-200 dark:border-white/10 rounded-xl px-2.5 py-2 text-xs">
+                  <option value="all">All Customers</option>
+                  <option value="pending">Pending / দাম শুনে চলে গেছে</option>
+                  <option value="buyers">Repeat Buyers (আগে কিনেছে)</option>
+                </select>
+              </div>
+              <div>
+                <label class="block text-[11px] text-zinc-500 dark:text-white/55 mb-1">Baby Age Group (বয়স)</label>
+                <select id="cmpFilterAge" onchange="renderCampaignAudience()" class="w-full bg-zinc-50 dark:bg-warm-900 border border-zinc-200 dark:border-white/10 rounded-xl px-2.5 py-2 text-xs">
+                  <option value="all">All Baby Ages</option>
+                  <option value="0-12m">0–12 Months</option>
+                  <option value="1-3y">1–3 Years</option>
+                  <option value="3-5y">3–5 Years</option>
+                  <option value="5-8y">5–8 Years</option>
+                  <option value="9-12y">9–12 Years</option>
+                </select>
+              </div>
+              <div>
+                <label class="block text-[11px] text-zinc-500 dark:text-white/55 mb-1">Channel</label>
+                <select id="cmpFilterChannel" onchange="renderCampaignAudience()" class="w-full bg-zinc-50 dark:bg-warm-900 border border-zinc-200 dark:border-white/10 rounded-xl px-2.5 py-2 text-xs">
+                  <option value="all">All Channels</option>
+                  <option value="messenger">Facebook Messenger</option>
+                  <option value="instagram">Instagram DM</option>
+                  <option value="whatsapp">WhatsApp</option>
+                </select>
+              </div>
+              <div>
+                <label class="block text-[11px] text-zinc-500 dark:text-white/55 mb-1">Last Contacted</label>
+                <select id="cmpFilterTime" onchange="renderCampaignAudience()" class="w-full bg-zinc-50 dark:bg-warm-900 border border-zinc-200 dark:border-white/10 rounded-xl px-2.5 py-2 text-xs">
+                  <option value="all">All Time</option>
+                  <option value="24h">Last 24 Hours (Free Safe ✅)</option>
+                  <option value="1to3d">1–3 Days Ago</option>
+                  <option value="3dplus">3+ Days Ago</option>
+                </select>
+              </div>
+            </div>
+
+            <div class="border-t border-zinc-200/70 dark:border-white/10 pt-3">
+              <div class="flex items-center justify-between text-[11px] text-zinc-500 mb-2">
+                <span>Matched Audience List</span>
+                <button onclick="toggleSelectAllCampaign()" class="text-accent-500 font-semibold">Select / Unselect All</button>
+              </div>
+              <div id="cmpAudienceList" class="max-h-72 overflow-y-auto space-y-1.5 pr-1"></div>
+            </div>
+          </div>
+
+          <!-- Right: Bulk Message Composer + Templates + History -->
+          <div class="lg:col-span-7 space-y-5">
+            <div class="bg-white dark:bg-white/[0.04] border border-zinc-200/80 dark:border-white/10 rounded-2xl p-5 space-y-4">
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <h2 class="font-display text-sm font-bold">2. Bulk Offer &amp; Follow-up Composer</h2>
+                <div class="flex flex-wrap gap-1.5">
+                  <button onclick="applyCampaignTemplate('pending50')" class="px-2.5 py-1 rounded-lg bg-accent-500/15 text-accent-500 dark:text-accent-400 text-[11px] font-semibold">
+                    ✨ Pending ৳50 Discount
+                  </button>
+                  <button onclick="applyCampaignTemplate('repeatVip')" class="px-2.5 py-1 rounded-lg bg-emerald-500/15 text-emerald-500 text-[11px] font-semibold">
+                    🎁 Repeat Buyer VIP Launch
+                  </button>
+                </div>
+              </div>
+
+              <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label class="block text-xs text-zinc-500 dark:text-white/55 mb-1">Campaign Name</label>
+                  <input id="cmpTitle" type="text" placeholder="যেমন: 0-12m Pending 50 BDT Off" class="w-full bg-zinc-50 dark:bg-white/[0.05] border border-zinc-200 dark:border-white/10 rounded-xl px-3 py-2 text-xs focus:outline-none focus:border-accent-500" />
+                </div>
+                <div>
+                  <label class="block text-xs text-zinc-500 dark:text-white/55 mb-1">Attach Product Photo (Optional)</label>
+                  <select id="cmpProductSelect" class="w-full bg-zinc-50 dark:bg-warm-900 border border-zinc-200 dark:border-white/10 rounded-xl px-3 py-2 text-xs">
+                    <option value="">No product photo</option>
+                  </select>
+                </div>
+              </div>
+
+              <div>
+                <label class="block text-xs text-zinc-500 dark:text-white/55 mb-1">Message (Use <code>{name}</code> for customer's real name)</label>
+                <textarea id="cmpMessage" rows="4" placeholder="আসসালামু আলাইকুম {name} ❤️ ..." class="w-full bg-zinc-50 dark:bg-white/[0.05] border border-zinc-200 dark:border-white/10 rounded-xl px-3.5 py-2.5 text-sm focus:outline-none focus:border-accent-500"></textarea>
+              </div>
+
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <span class="text-[11px] text-zinc-400">Meta Tip: Last 24h Messenger chats deliver 100% free; older chats require Meta Marketing Opt-in.</span>
+                <button onclick="sendBulkCampaign(this)" class="px-5 py-2.5 rounded-xl bg-accent-500 hover:bg-accent-600 text-white text-xs font-bold shadow-sm transition">
+                  🚀 Send Bulk Campaign Now
+                </button>
+              </div>
+            </div>
+
+            <!-- Sent Campaign History -->
+            <div class="bg-white dark:bg-white/[0.04] border border-zinc-200/80 dark:border-white/10 rounded-2xl p-5 space-y-3">
+              <h3 class="font-display text-sm font-bold">Recent Campaign History</h3>
+              <div id="cmpHistoryList" class="space-y-2 text-xs"></div>
+            </div>
           </div>
         </div>
       </section>
@@ -902,6 +1030,7 @@
       en: {
         nav_overview: 'Overview',
         nav_inbox: 'Live Inbox',
+        nav_campaigns: 'Campaigns & Filter',
         nav_orders: 'Orders & Courier',
         nav_products: 'Products & Photos',
         nav_training: 'AI Training',
@@ -915,6 +1044,7 @@
       bn: {
         nav_overview: 'ওভারভিউ ও রিপোর্ট',
         nav_inbox: 'লাইভ ইনবক্স',
+        nav_campaigns: 'বাল্ক ক্যাম্পেইন ও ফিল্টার',
         nav_orders: 'অর্ডার ও কুরিয়ার',
         nav_products: 'প্রোডাক্ট ও ছবি',
         nav_training: 'এআই ট্রেনিং',
@@ -978,6 +1108,7 @@
       const titles = {
         overview: uiLang === 'bn' ? 'ওভারভিউ ও রিপোর্ট' : 'Overview & Analytics',
         inbox: uiLang === 'bn' ? 'লাইভ কাস্টমার ইনবক্স' : 'Live Customer Inbox',
+        campaigns: uiLang === 'bn' ? 'বাল্ক ক্যাম্পেইন ও কাস্টমার ফিল্টার' : 'Campaigns & Customer Segments',
         orders: uiLang === 'bn' ? 'অর্ডার ও স্টেডফাস্ট' : 'Orders & Steadfast Dispatch',
         products: uiLang === 'bn' ? 'প্রোডাক্ট ও ছবি' : 'Products, Bargaining & Photos',
         training: uiLang === 'bn' ? 'এআই ট্রেনিং স্টুডিও' : 'AI Training Studio',
@@ -1084,6 +1215,7 @@
       renderQuotaTracker();
       renderInboxList();
       renderActiveConversation();
+      renderCampaignAudience();
       renderOrders();
       renderProducts();
       renderTrainingRules();
@@ -1282,6 +1414,8 @@
       const btnPin = document.getElementById('btnPinConv');
       btnPin.textContent = conv.pinned ? '📌 Pinned' : 'Pin';
       document.getElementById('convTagSelect').value = conv.tag || 'processing';
+      const ageSel = document.getElementById('convAgeSelect');
+      if (ageSel) ageSel.value = conv.babyAgeGroup || '';
       document.getElementById('perChatAiToggle').checked = !conv.aiPaused;
       document.getElementById('perChatAiLabel').textContent = conv.aiPaused ? 'AI: OFF' : 'AI: ON';
 
@@ -1361,6 +1495,160 @@
       });
       showToast('Marked as ' + tag.toUpperCase());
       loadState(true);
+    }
+
+    async function updateConversationAge(babyAgeGroup) {
+      const conv = (appState.conversations || []).find((c) => c.key === selectedConvKey);
+      if (!conv) return;
+      await fetch('/api/inbox/meta', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ key: conv.key, babyAgeGroup }),
+      });
+      showToast('Baby age group saved!');
+      loadState(true);
+    }
+
+    // ---- BULK CAMPAIGNS & CUSTOMER SEGMENTATION ----
+    let selectedCampaignKeys = new Set();
+
+    function getFilteredCampaignAudience() {
+      const type = document.getElementById('cmpFilterType')?.value || 'all';
+      const age = document.getElementById('cmpFilterAge')?.value || 'all';
+      const ch = document.getElementById('cmpFilterChannel')?.value || 'all';
+      const timeFlt = document.getElementById('cmpFilterTime')?.value || 'all';
+      const now = Date.now();
+
+      return (appState.conversations || []).filter((c) => {
+        const isBuyer = c.hasConfirmedOrder || c.tag === 'sold';
+        if (type === 'buyers' && !isBuyer) return false;
+        if (type === 'pending' && isBuyer) return false;
+        if (age !== 'all' && c.babyAgeGroup !== age) return false;
+        if (ch !== 'all' && c.channel !== ch) return false;
+        const hrs = (now - (c.lastInteractionAt || 0)) / (1000 * 60 * 60);
+        if (timeFlt === '24h' && hrs > 24) return false;
+        if (timeFlt === '1to3d' && (hrs < 24 || hrs > 72)) return false;
+        if (timeFlt === '3dplus' && hrs < 72) return false;
+        return true;
+      });
+    }
+
+    function renderCampaignAudience() {
+      const listEl = document.getElementById('cmpAudienceList');
+      if (!listEl) return;
+      const matched = getFilteredCampaignAudience();
+      document.getElementById('cmpMatchedCount').textContent = `${matched.length} Matched`;
+
+      // Populate product photo selector
+      const prodSel = document.getElementById('cmpProductSelect');
+      if (prodSel) {
+        const cur = prodSel.value;
+        prodSel.innerHTML =
+          '<option value="">No product photo</option>' +
+          (appState.products || [])
+            .map((p) => `<option value="${escapeHtml(p.id)}">${escapeHtml(p.name)} (৳${p.askingPrice})</option>`)
+            .join('');
+        prodSel.value = cur;
+      }
+
+      if (matched.length === 0) {
+        listEl.innerHTML = '<div class="text-center py-6 text-xs text-zinc-400">No customers match this filter.</div>';
+      } else {
+        listEl.innerHTML = matched
+          .map((c) => {
+            const checked = selectedCampaignKeys.has(c.key);
+            const ageLabel = c.babyAgeGroup ? `<span class="px-1.5 py-0.5 rounded bg-accent-500/15 text-accent-500 text-[10px]">${escapeHtml(c.babyAgeGroup)}</span>` : '';
+            const buyerLabel = c.hasConfirmedOrder || c.tag === 'sold'
+              ? '<span class="px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-500 text-[10px]">Buyer</span>'
+              : '<span class="px-1.5 py-0.5 rounded bg-zinc-200 dark:bg-white/10 text-[10px]">Pending</span>';
+            return `
+              <label class="flex items-center gap-2.5 p-2 rounded-xl border border-zinc-200/70 dark:border-white/10 hover:bg-zinc-50 dark:hover:bg-white/[0.03] cursor-pointer">
+                <input type="checkbox" ${checked ? 'checked' : ''} onchange="toggleCampaignRecipient('${escapeHtml(c.key)}', this.checked)" class="rounded accent-accent-500" />
+                <div class="min-w-0 flex-1">
+                  <div class="text-xs font-semibold truncate">${escapeHtml(c.customerName)}</div>
+                  <div class="flex items-center gap-1.5 mt-0.5">${buyerLabel}${ageLabel}<span class="text-[10px] text-zinc-400 uppercase">${escapeHtml(c.channel)}</span></div>
+                </div>
+              </label>`;
+          })
+          .join('');
+      }
+
+      const histEl = document.getElementById('cmpHistoryList');
+      const hist = appState.campaigns || [];
+      histEl.innerHTML = hist.length === 0
+        ? '<div class="text-zinc-400">No campaigns sent yet.</div>'
+        : hist
+            .map(
+              (h) => `
+            <div class="p-3 rounded-xl bg-zinc-50 dark:bg-white/[0.03] border border-zinc-200/70 dark:border-white/10 flex items-center justify-between gap-2">
+              <div class="min-w-0">
+                <div class="font-semibold truncate">${escapeHtml(h.title)} <span class="text-[10px] font-mono text-zinc-400">${escapeHtml(h.id)}</span></div>
+                <div class="text-[11px] text-zinc-400 truncate mt-0.5">${escapeHtml(h.messagePreview)}</div>
+              </div>
+              <div class="text-right shrink-0">
+                <span class="px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-500 font-semibold text-[11px]">Sent: ${h.sent}/${h.targeted}</span>
+                <div class="text-[10px] text-zinc-400 mt-0.5">${formatTime(h.sentAt)}</div>
+              </div>
+            </div>`
+            )
+            .join('');
+    }
+
+    function toggleCampaignRecipient(key, isChecked) {
+      if (isChecked) selectedCampaignKeys.add(key);
+      else selectedCampaignKeys.delete(key);
+    }
+
+    function toggleSelectAllCampaign() {
+      const matched = getFilteredCampaignAudience();
+      const allSelected = matched.length > 0 && matched.every((c) => selectedCampaignKeys.has(c.key));
+      if (allSelected) matched.forEach((c) => selectedCampaignKeys.delete(c.key));
+      else matched.forEach((c) => selectedCampaignKeys.add(c.key));
+      renderCampaignAudience();
+    }
+
+    function applyCampaignTemplate(kind) {
+      if (kind === 'pending50') {
+        document.getElementById('cmpTitle').value = 'Pending Follow-up (50 BDT Discount)';
+        document.getElementById('cmpMessage').value =
+          'আসসালামু আলাইকুম {name} ❤️\n\nআপনি কিছুদিন আগে আমাদের BABUTA প্রোডাক্টটির দাম জেনেছিলেন কিন্তু অর্ডার কনফার্ম করা হয়নি। আপনাকে একটু সাহায্য করার জন্য আজকে স্পেশাল ৫০ টাকা ডিসকাউন্ট দিচ্ছি! ✨\n\n✅ ১০০% ওপেন-বক্স ক্যাশ অন ডেলিভারি — অর্ডার করতে শুধু নাম, ফোন নম্বর ও ঠিকানা দিন!';
+      } else {
+        document.getElementById('cmpTitle').value = 'Repeat Buyer VIP New Launch (50 BDT Off)';
+        document.getElementById('cmpMessage').value =
+          'আসসালামু আলাইকুম {name} ❤️\n\nBABUTA-র পুরোনো ও প্রিয় কাস্টমার হিসেবে আপনার বাবুর বয়সের জন্য দারুণ নতুন প্রোডাক্ট চলে এসেছে! 🧸\n\n🎁 আমাদের রিপিট কাস্টমার হওয়ায় আপনার জন্য থাকছে স্পেশাল ৫০ টাকা VIP ডিসকাউন্ট! নিতে চাইলে শুধু "নিবো" লিখুন ✨';
+      }
+    }
+
+    async function sendBulkCampaign(btn) {
+      const keys = Array.from(selectedCampaignKeys);
+      const title = document.getElementById('cmpTitle').value.trim() || 'Retargeting Campaign';
+      const messageTemplate = document.getElementById('cmpMessage').value.trim();
+      const productId = document.getElementById('cmpProductSelect').value;
+
+      if (keys.length === 0) return showToast('আগে বাম পাশ থেকে অন্তত ১ জন কাস্টমার সিলেক্ট করুন', 'error');
+      if (!messageTemplate) return showToast('ক্যাম্পেইনের মেসেজ লিখুন', 'error');
+      if (!confirm(`Send this campaign to ${keys.length} selected customer(s)?`)) return;
+
+      const orig = btn.textContent;
+      btn.disabled = true;
+      btn.textContent = 'Sending...';
+      try {
+        const res = await fetch('/api/campaigns/send', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ title, recipientKeys: keys, messageTemplate, productId }),
+        });
+        const data = await res.json();
+        if (!res.ok || !data.success) throw new Error(data.error || 'Campaign failed');
+        showToast(`Campaign complete! Sent: ${data.record.sent}, Failed: ${data.record.failed}`);
+        selectedCampaignKeys.clear();
+        await loadState(true);
+      } catch (err) {
+        showToast(err.message, 'error');
+      } finally {
+        btn.disabled = false;
+        btn.textContent = orig;
+      }
     }
 
     async function toggleConversationAi(aiPaused) {

@@ -61,6 +61,7 @@ function getDefaultData() {
     },
     callLogs: [],
     notifications: [],
+    campaigns: [],
     usage: {
       date: new Date().toISOString().slice(0, 10),
       instantZeroQuota: 0,
@@ -148,6 +149,7 @@ function loadData() {
       orders: Array.isArray(parsed.orders) ? parsed.orders : [],
       callLogs: Array.isArray(parsed.callLogs) ? parsed.callLogs : [],
       notifications: Array.isArray(parsed.notifications) ? parsed.notifications : [],
+      campaigns: Array.isArray(parsed.campaigns) ? parsed.campaigns : [],
       usage: parsed.usage && typeof parsed.usage === 'object' ? { ...defaults.usage, ...parsed.usage, limits: { ...defaults.usage.limits, ...(parsed.usage.limits || {}) } } : defaults.usage,
       chatLogs: Array.isArray(parsed.chatLogs) ? parsed.chatLogs : [],
       sessions: parsed.sessions && typeof parsed.sessions === 'object' ? parsed.sessions : {},
@@ -233,6 +235,16 @@ function addChatLog(entry) {
   return log;
 }
 
+function detectBabyAgeGroup(text = '') {
+  const s = String(text || '').toLowerCase();
+  if (/(0\s*-\s*12|newborn|নবজাতক|মাস|month|wrap\s*blanket|শেরপা\s*ব্ল্যাঙ্কেট)/i.test(s)) return '0-12m';
+  if (/(1\s*-\s*3|2\s*year|১\s*বছর|২\s*বছর|৩\s*বছর)/i.test(s)) return '1-3y';
+  if (/(3\s*-\s*5|4\s*year|৪\s*বছর|৫\s*বছর)/i.test(s)) return '3-5y';
+  if (/(5\s*-\s*8|6\s*-\s*10|6\s*year|7\s*year|8\s*year|৬\s*বছর|৭\s*বছর|৮\s*বছর)/i.test(s)) return '5-8y';
+  if (/(9\s*-\s*12|9\s*year|10\s*year|11\s*year|12\s*year|৯\s*বছর|১০\s*বছর|১১\s*বছর|১২\s*বছর)/i.test(s)) return '9-12y';
+  return '';
+}
+
 function getOrCreateSession(channel, senderId, customerName = '', profilePic = '') {
   const key = `${channel}:${senderId}`;
   if (!db.sessions[key]) {
@@ -244,21 +256,21 @@ function getOrCreateSession(channel, senderId, customerName = '', profilePic = '
       profilePic: profilePic || '',
       pinned: false,
       tag: 'new',
+      babyAgeGroup: '',
+      interestedProduct: '',
       aiPaused: false,
       history: [],
+      firstContactAt: Date.now(),
       lastInteractionAt: Date.now(),
       customerAskedPrice: false,
       hasConfirmedOrder: false,
       followUpSent: false,
     };
   } else {
-    if (customerName && !db.sessions[key].customerName) {
-      db.sessions[key].customerName = customerName;
-    }
-    if (profilePic && !db.sessions[key].profilePic) {
-      db.sessions[key].profilePic = profilePic;
-    }
+    if (customerName && !db.sessions[key].customerName) db.sessions[key].customerName = customerName;
+    if (profilePic && !db.sessions[key].profilePic) db.sessions[key].profilePic = profilePic;
     if (!db.sessions[key].tag) db.sessions[key].tag = 'new';
+    if (!db.sessions[key].firstContactAt) db.sessions[key].firstContactAt = db.sessions[key].lastInteractionAt || Date.now();
   }
   return db.sessions[key];
 }
@@ -991,6 +1003,14 @@ async function handleAiAction(aiResult, channel, senderId) {
   if (aiResult.customerAskedPrice) {
     session.customerAskedPrice = true;
   }
+  if (aiResult.matchedProductId) {
+    const mp = db.products.find((p) => p.id === aiResult.matchedProductId);
+    if (mp) {
+      session.interestedProduct = mp.name;
+      const detectedAge = detectBabyAgeGroup(`${mp.name} ${mp.sizes || ''} ${mp.ageGroup || ''}`);
+      if (detectedAge && !session.babyAgeGroup) session.babyAgeGroup = detectedAge;
+    }
+  }
 
   if (aiResult.action === 'create_order' && aiResult.orderData) {
     const od = aiResult.orderData;
@@ -1051,6 +1071,9 @@ async function handleAiAction(aiResult, channel, senderId) {
     db.orders.unshift(newOrder);
     session.hasConfirmedOrder = true;
     session.tag = 'sold';
+    session.interestedProduct = newOrder.productName;
+    const orderAge = detectBabyAgeGroup(`${newOrder.size} ${newOrder.productName}`);
+    if (orderAge) session.babyAgeGroup = orderAge;
     if (newOrder.customerName && newOrder.customerName !== 'Customer') {
       session.customerName = newOrder.customerName;
     }
@@ -1389,6 +1412,8 @@ async function handleMessengerEvent(event) {
     }
   }
   if (session.tag === 'new') session.tag = 'processing';
+  const msgAge = detectBabyAgeGroup(text);
+  if (msgAge) session.babyAgeGroup = msgAge;
   session.followUpSent = false;
   appendSessionHistory(
     session,
@@ -2023,9 +2048,12 @@ app.get('/api/state', (req, res) => {
         profilePic: s.profilePic || '',
         pinned: Boolean(s.pinned),
         tag: s.tag || (s.hasConfirmedOrder ? 'sold' : 'processing'),
+        babyAgeGroup: s.babyAgeGroup || '',
+        interestedProduct: s.interestedProduct || '',
         aiPaused: Boolean(s.aiPaused),
         chatSummary: s.chatSummary || '',
         hasConfirmedOrder: Boolean(s.hasConfirmedOrder),
+        firstContactAt: s.firstContactAt || s.lastInteractionAt || 0,
         lastInteractionAt: s.lastInteractionAt || 0,
         lastMessage: lastMsg ? lastMsg.text : '',
         messageCount: (s.history || []).length,
@@ -2059,6 +2087,7 @@ app.get('/api/state', (req, res) => {
     orders: db.orders,
     callLogs: db.callLogs || [],
     notifications: db.notifications || [],
+    campaigns: db.campaigns || [],
     chatLogs: db.chatLogs,
     conversations,
     usage: {
@@ -2085,16 +2114,87 @@ app.get('/api/state', (req, res) => {
   });
 });
 
-// Update conversation pin, CRM status tag, or name
+// Update conversation pin, CRM status tag, baby age group, or name
 app.post('/api/inbox/meta', (req, res) => {
-  const { key, pinned, tag, customerName } = req.body || {};
+  const { key, pinned, tag, babyAgeGroup, customerName } = req.body || {};
   const session = db.sessions[key];
   if (!session) return res.status(404).json({ success: false, error: 'Conversation not found.' });
   if (pinned !== undefined) session.pinned = Boolean(pinned);
   if (tag !== undefined) session.tag = String(tag);
+  if (babyAgeGroup !== undefined) session.babyAgeGroup = String(babyAgeGroup);
   if (customerName !== undefined) session.customerName = String(customerName).trim();
   saveData();
-  res.json({ success: true, pinned: session.pinned, tag: session.tag, customerName: session.customerName });
+  res.json({ success: true, pinned: session.pinned, tag: session.tag, babyAgeGroup: session.babyAgeGroup, customerName: session.customerName });
+});
+
+// Bulk Retargeting Campaign Sender (Filtered by Buyer/Pending + Baby Age Group + Channel + Days)
+app.post('/api/campaigns/send', async (req, res) => {
+  const { title = 'Retargeting Campaign', recipientKeys = [], messageTemplate = '', productId = '' } = req.body || {};
+  if (!Array.isArray(recipientKeys) || recipientKeys.length === 0) {
+    return res.status(400).json({ success: false, error: 'Select at least 1 customer.' });
+  }
+  if (!messageTemplate.trim()) {
+    return res.status(400).json({ success: false, error: 'Campaign message is required.' });
+  }
+
+  let productImgUrl = '';
+  if (productId) {
+    const imgs = getProductImagesToSend([productId]);
+    productImgUrl = imgs[0] || '';
+  }
+
+  let sent = 0;
+  let failed = 0;
+  const errors = [];
+
+  for (const key of recipientKeys) {
+    const s = db.sessions[key];
+    if (!s || !s.senderId) continue;
+
+    const firstName = (s.customerName || 'আপু/ভাইয়া').split(' ')[0];
+    const finalMsg = messageTemplate.replace(/\{name\}/gi, firstName);
+
+    try {
+      const isSimulated = String(s.senderId).startsWith('dashboard-') || String(s.senderId).startsWith('live-test') || String(s.senderId).startsWith('quota-');
+      if (!isSimulated) {
+        if (s.channel === 'messenger') {
+          await sendMessengerText(s.senderId, finalMsg);
+          if (productImgUrl && /^https?:\/\//i.test(productImgUrl)) {
+            await sendMessengerImage(s.senderId, productImgUrl).catch(() => {});
+          }
+        } else if (s.channel === 'instagram') {
+          await sendInstagramMessage(s.senderId, finalMsg, productImgUrl || null);
+        } else if (s.channel === 'whatsapp') {
+          await sendWhatsAppMessage(s.senderId, finalMsg, productImgUrl || null);
+        }
+      }
+      appendSessionHistory(s, 'model', finalMsg, { imageUrl: productImgUrl || null, senderType: 'ai' });
+      sent++;
+    } catch (err) {
+      failed++;
+      const reason = err.response?.data?.error?.message || err.message;
+      errors.push(`${s.customerName || s.senderId}: ${reason}`);
+    }
+
+    // Gentle pacing delay to protect Facebook Page reputation
+    await new Promise((r) => setTimeout(r, 450));
+  }
+
+  const record = {
+    id: `CMP-${crypto.randomInt(1000, 9999)}`,
+    title: String(title).trim(),
+    sentAt: new Date().toISOString(),
+    targeted: recipientKeys.length,
+    sent,
+    failed,
+    messagePreview: messageTemplate.slice(0, 140),
+  };
+  if (!Array.isArray(db.campaigns)) db.campaigns = [];
+  db.campaigns.unshift(record);
+  if (db.campaigns.length > 30) db.campaigns = db.campaigns.slice(0, 30);
+  saveData();
+
+  res.json({ success: true, record, errors });
 });
 
 // Upload product image OR ad video directly from device (saved in public/uploads/)
