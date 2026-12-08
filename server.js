@@ -3857,6 +3857,19 @@ app.post('/api/test-owner-alert', async (req, res) => {
   res.json({ success: true, ...result });
 });
 
+// Public Legal Pages required for Meta App Live Mode (Privacy Policy, Terms, Data Deletion)
+app.get('/privacy', (req, res) => {
+  res.send(`<!doctype html><html lang="en"><head><meta charset="utf-8"/><meta name="viewport" content="width=device-width,initial-scale=1"/><title>Privacy Policy — BABUTA</title><style>body{font-family:system-ui,sans-serif;max-width:760px;margin:40px auto;padding:0 20px;line-height:1.7;color:#1f2937}h1{color:#ea580c}</style></head><body><h1>Privacy Policy — BABUTA</h1><p>Effective Date: 2026</p><p>BABUTA ("Little Essentials") uses Meta Messenger, Facebook Page Comments, Instagram Messaging, and WhatsApp Business API solely to respond to customer inquiries, share product information, and process Cash-on-Delivery (COD) orders requested by customers.</p><h2>Information We Collect</h2><ul><li>Customer name, profile ID, and messages sent voluntarily to our Facebook Page, Instagram account, or WhatsApp number.</li><li>Delivery details (name, phone number, shipping address) provided voluntarily by customers to confirm and deliver orders.</li></ul><h2>How We Use Information</h2><p>Information is used exclusively for customer support, order confirmation, and courier dispatch (e.g., Steadfast Courier). We never sell or share customer data with unauthorized third parties.</p><h2>Data Deletion</h2><p>To request deletion of your chat history or order data, send a message to our Facebook Page <strong>Babuta</strong> or visit <a href="/data-deletion">/data-deletion</a>.</p></body></html>`);
+});
+
+app.get('/terms', (req, res) => {
+  res.send(`<!doctype html><html lang="en"><head><meta charset="utf-8"/><meta name="viewport" content="width=device-width,initial-scale=1"/><title>Terms of Service — BABUTA</title><style>body{font-family:system-ui,sans-serif;max-width:760px;margin:40px auto;padding:0 20px;line-height:1.7;color:#1f2937}h1{color:#ea580c}</style></head><body><h1>Terms of Service — BABUTA</h1><p>By messaging or placing an order with BABUTA through Facebook, Instagram, or WhatsApp, you agree to receive order updates and delivery coordination messages. All orders support open-box Cash on Delivery inspection.</p></body></html>`);
+});
+
+app.get('/data-deletion', (req, res) => {
+  res.send(`<!doctype html><html lang="en"><head><meta charset="utf-8"/><meta name="viewport" content="width=device-width,initial-scale=1"/><title>User Data Deletion — BABUTA</title><style>body{font-family:system-ui,sans-serif;max-width:760px;margin:40px auto;padding:0 20px;line-height:1.7;color:#1f2937}h1{color:#ea580c}</style></head><body><h1>User Data Deletion Instructions — BABUTA</h1><p>To delete your personal data or chat records associated with BABUTA:</p><ol><li>Send a message saying <strong>"Delete my data"</strong> to our Facebook Page <strong>Babuta</strong> or Instagram <strong>@babutashop420</strong>.</li><li>Our team will permanently remove your conversation logs and personal contact details within 48 hours.</li></ol></body></html>`);
+});
+
 // Fallback to SPA
 app.get('*', (req, res) => {
   res.sendFile(path.join(__dirname, 'public', 'index.html'));
