@@ -4,6 +4,8 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <meta name="theme-color" content="#ea580c" />
+  <link rel="icon" type="image/jpeg" href="/babuta-logo.jpg" />
+  <link rel="apple-touch-icon" href="/babuta-logo.jpg" />
   <link rel="manifest" href="/manifest.json" />
   <title>BABUTA AI — Omnichannel Commerce OS</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -55,15 +57,13 @@
     <div>
       <!-- Brand Wordmark -->
       <div class="h-16 px-5 flex items-center gap-3 border-b border-zinc-200/70 dark:border-white/10">
-        <div class="w-8 h-8 rounded-xl bg-accent-500 text-white flex items-center justify-center font-display font-extrabold text-sm shadow-lg shadow-accent-500/20">
-          B
-        </div>
+        <img src="/babuta-logo.jpg" alt="BABUTA" class="w-9 h-9 rounded-full object-cover ring-2 ring-accent-500/40 shrink-0" />
         <div class="leading-tight">
           <div class="font-display text-sm font-bold tracking-tight text-zinc-900 dark:text-white flex items-center gap-1.5">
-            babut<span class="text-accent-500">▲</span>
-            <span class="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-accent-500/15 text-accent-500 dark:text-accent-400">AI</span>
+            BABUTA
+            <span class="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-accent-500/15 text-accent-500 dark:text-accent-400">AI Pro</span>
           </div>
-          <div class="text-[11px] text-zinc-500 dark:text-white/45">Commerce &amp; Support OS</div>
+          <div class="text-[11px] text-zinc-500 dark:text-white/45">Little Essentials ❤️</div>
         </div>
       </div>
 
@@ -1791,8 +1791,10 @@
         <html><head><title>Invoice ${o.id}</title>
         <style>body{font-family:sans-serif;padding:24px;color:#111}h2{margin:0 0 4px}hr{border:none;border-top:1px dashed #ccc;margin:14px 0}.row{display:flex;justify-content:space-between;margin:6px 0;font-size:14px}.cod{font-size:20px;font-weight:bold;padding:10px;border:2px solid #111;text-align:center;margin-top:14px}</style>
         </head><body>
-          <h2>BABUTA</h2>
-          <div style="font-size:12px;color:#555">100% Open-Box Cash on Delivery</div>
+          <div style="display:flex;align-items:center;gap:10px;margin-bottom:8px">
+            <img src="/babuta-logo.jpg" style="width:46px;height:46px;border-radius:50%;object-fit:cover" />
+            <div><h2 style="margin:0">BABUTA</h2><div style="font-size:11px;color:#555">Little Essentials ❤️ • 100% Open-Box COD</div></div>
+          </div>
           <hr/>
           <div class="row"><strong>Invoice:</strong><span>${escapeHtml(o.id)}</span></div>
           ${o.steadfastConsignmentId ? `<div class="row"><strong>Steadfast CID:</strong><span>${escapeHtml(o.steadfastConsignmentId)}</span></div>` : ''}
