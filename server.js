@@ -64,6 +64,7 @@ function getDefaultData() {
     notifications: [],
     campaigns: [],
     trainedContent: [],
+    comments: [],
     activityLog: [],
     usage: {
       date: new Date().toISOString().slice(0, 10),
@@ -154,6 +155,7 @@ function loadData() {
       notifications: Array.isArray(parsed.notifications) ? parsed.notifications : [],
       campaigns: Array.isArray(parsed.campaigns) ? parsed.campaigns : [],
       trainedContent: Array.isArray(parsed.trainedContent) ? parsed.trainedContent : [],
+      comments: Array.isArray(parsed.comments) ? parsed.comments : [],
       activityLog: Array.isArray(parsed.activityLog) ? parsed.activityLog : [],
       usage: parsed.usage && typeof parsed.usage === 'object' ? { ...defaults.usage, ...parsed.usage, limits: { ...defaults.usage.limits, ...(parsed.usage.limits || {}) } } : defaults.usage,
       chatLogs: Array.isArray(parsed.chatLogs) ? parsed.chatLogs : [],
@@ -1533,10 +1535,10 @@ async function handleMessengerEvent(event) {
 }
 
 async function handleFbCommentEvent(pageId, changeValue) {
-  if (!db.settings.commentReplyEnabled) return;
   if (changeValue.item !== 'comment' || changeValue.verb !== 'add') return;
 
   const commentId = changeValue.comment_id;
+  const postId = changeValue.post_id || '';
   const commenterId = changeValue.from?.id;
   const commenterName = changeValue.from?.name || 'Customer';
   const commentText = changeValue.message || '';
@@ -1544,13 +1546,39 @@ async function handleFbCommentEvent(pageId, changeValue) {
   // Avoid replying to our own Page comments
   if (!commentId || !commentText || (commenterId && commenterId === pageId)) return;
 
+  // Store every incoming comment in our centralized Comments Hub (even if auto-reply is OFF)
+  if (!Array.isArray(db.comments)) db.comments = [];
+  const matchedPost = (db.trainedContent || []).find((c) => c.fbPostId === postId);
+  let commentRecord = db.comments.find((c) => c.id === commentId);
+  if (!commentRecord) {
+    commentRecord = {
+      id: commentId,
+      postId,
+      postCaption: matchedPost?.caption || '',
+      postImage: matchedPost?.mediaUrl || '',
+      postUrl: matchedPost?.permalinkUrl || (postId ? `https://www.facebook.com/${postId}` : ''),
+      senderId: commenterId || commentId,
+      senderName: commenterName,
+      message: commentText,
+      createdAt: new Date().toISOString(),
+      isNegative: isNegativeOrAbusiveText(commentText),
+      hidden: false,
+      autoReplied: false,
+      publicReplies: [],
+      privateMessages: [],
+    };
+    db.comments.unshift(commentRecord);
+    if (db.comments.length > 300) db.comments = db.comments.slice(0, 300);
+    saveData();
+  }
+
   addChatLog({
     channel: 'fb_comment',
     senderId: commenterId || commentId,
     senderName: commenterName,
     direction: 'in',
     message: commentText,
-    meta: { commentId, postId: changeValue.post_id },
+    meta: { commentId, postId },
   });
 
   // Brand Protection: Detect Negative / Abusive Facebook Post Comments!
@@ -1558,6 +1586,10 @@ async function handleFbCommentEvent(pageId, changeValue) {
     let hidden = false;
     if (db.settings.autoHideNegativeComments !== false) {
       hidden = await hideFacebookComment(commentId);
+      if (hidden) {
+        commentRecord.hidden = true;
+        saveData();
+      }
     }
     sendOwnerMobileAlert({
       category: 'negative_comment',
@@ -1566,6 +1598,8 @@ async function handleFbCommentEvent(pageId, changeValue) {
     }).catch(() => {});
     if (hidden) return;
   }
+
+  if (!db.settings.commentReplyEnabled) return;
 
   try {
     const aiResult = await generateAiSalesReply({
@@ -1578,13 +1612,20 @@ async function handleFbCommentEvent(pageId, changeValue) {
     const publicReply =
       `ধন্যবাদ ${commenterName}! আপনার ইনবক্সে বিস্তারিত ও দাম পাঠানো হয়েছে, অনুগ্রহ করে মেসেজ রিকোয়েস্ট চেক করুন।`;
 
-    await replyToFbCommentPublic(commentId, publicReply).catch((e) =>
-      console.error('[FB Comment Public Reply Error]:', e.response?.data || e.message)
-    );
+    await replyToFbCommentPublic(commentId, publicReply)
+      .then(() => {
+        commentRecord.publicReplies.push({ text: publicReply, by: 'ai', at: new Date().toISOString() });
+        commentRecord.autoReplied = true;
+      })
+      .catch((e) => console.error('[FB Comment Public Reply Error]:', e.response?.data || e.message));
 
-    await sendFbCommentPrivateReply(commentId, aiResult.replyText).catch((e) =>
-      console.error('[FB Comment Private Reply Error]:', e.response?.data || e.message)
-    );
+    await sendFbCommentPrivateReply(commentId, aiResult.replyText)
+      .then(() => {
+        commentRecord.privateMessages.push({ text: aiResult.replyText, by: 'ai', at: new Date().toISOString() });
+      })
+      .catch((e) => console.error('[FB Comment Private Reply Error]:', e.response?.data || e.message));
+
+    saveData();
 
     addChatLog({
       channel: 'fb_comment',
@@ -2166,6 +2207,7 @@ app.get('/api/state', (req, res) => {
     notifications: db.notifications || [],
     campaigns: db.campaigns || [],
     trainedContent: db.trainedContent || [],
+    comments: db.comments || [],
     activityLog: db.activityLog || [],
     chatLogs: db.chatLogs,
     conversations,
@@ -3353,6 +3395,163 @@ app.post('/api/insights/summarize-all', async (req, res) => {
   saveData();
   logActivity('insights', `Generated ${count} AI Chat Summaries`, 'Updated Chat Summaries Hub');
   res.json({ success: true, summarized: count });
+});
+
+// ============================================================================
+// FACEBOOK COMMENTS HUB (SYNC, PUBLIC REPLY, PRIVATE INBOX DM, HIDE, AI DRAFT)
+// ============================================================================
+
+app.post('/api/comments/sync-fb', async (req, res) => {
+  const token = getEffectiveKey('fbPageToken', 'FB_PAGE_TOKEN');
+  if (!token) return res.status(400).json({ success: false, error: 'Facebook Page Access Token missing.' });
+
+  try {
+    const meRes = await axios.get(`https://graph.facebook.com/${GRAPH_API_VERSION}/me`, {
+      params: { fields: 'id,name', access_token: token },
+      timeout: 10000,
+    });
+    const pageId = meRes.data?.id || '';
+
+    const postsRes = await axios.get(`https://graph.facebook.com/${GRAPH_API_VERSION}/me/posts`, {
+      params: {
+        fields: 'id,message,full_picture,permalink_url,created_time,comments.limit(25){id,from,message,created_time,is_hidden,comments.limit(5){id,from,message,created_time}}',
+        limit: 20,
+        access_token: token,
+      },
+      timeout: 20000,
+    });
+
+    if (!Array.isArray(db.comments)) db.comments = [];
+    const existingMap = new Map(db.comments.map((c) => [c.id, c]));
+    let added = 0;
+    let totalFound = 0;
+
+    const posts = postsRes.data?.data || [];
+    for (const p of posts) {
+      const comments = p.comments?.data || [];
+      for (const c of comments) {
+        if (!c.id || !c.message) continue;
+        // Skip our own page's top-level comments
+        if (c.from?.id && pageId && c.from.id === pageId) continue;
+        totalFound++;
+
+        const repliesFromPage = (c.comments?.data || [])
+          .filter((r) => r.from?.id === pageId || !r.from?.id)
+          .map((r) => ({ text: r.message || '', by: 'page', at: r.created_time || new Date().toISOString() }));
+
+        if (existingMap.has(c.id)) {
+          const ex = existingMap.get(c.id);
+          if (!ex.postCaption && p.message) ex.postCaption = p.message;
+          if (!ex.postImage && p.full_picture) ex.postImage = p.full_picture;
+          if (!ex.postUrl && p.permalink_url) ex.postUrl = p.permalink_url;
+          if (c.is_hidden !== undefined) ex.hidden = Boolean(c.is_hidden);
+          continue;
+        }
+
+        db.comments.push({
+          id: c.id,
+          postId: p.id,
+          postCaption: p.message || '(Facebook Post)',
+          postImage: p.full_picture || '',
+          postUrl: p.permalink_url || `https://www.facebook.com/${p.id}`,
+          senderId: c.from?.id || c.id,
+          senderName: c.from?.name || 'Facebook User',
+          message: c.message,
+          createdAt: c.created_time || new Date().toISOString(),
+          isNegative: isNegativeOrAbusiveText(c.message),
+          hidden: Boolean(c.is_hidden),
+          autoReplied: repliesFromPage.length > 0,
+          publicReplies: repliesFromPage,
+          privateMessages: [],
+        });
+        added++;
+      }
+    }
+
+    db.comments.sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
+    if (db.comments.length > 300) db.comments = db.comments.slice(0, 300);
+    saveData();
+    logActivity('comments', 'Synced Facebook Page Comments', `Found ${totalFound} comments (${added} new).`);
+    res.json({ success: true, totalFound, added });
+  } catch (err) {
+    res.status(400).json({ success: false, error: err.response?.data?.error?.message || err.message });
+  }
+});
+
+app.post('/api/comments/:id/reply', async (req, res) => {
+  const comment = (db.comments || []).find((c) => c.id === req.params.id);
+  const text = String(req.body?.text || '').trim();
+  if (!text) return res.status(400).json({ success: false, error: 'Reply text is required.' });
+
+  try {
+    await replyToFbCommentPublic(req.params.id, text);
+    if (comment) {
+      if (!Array.isArray(comment.publicReplies)) comment.publicReplies = [];
+      comment.publicReplies.push({ text, by: 'admin', at: new Date().toISOString() });
+      saveData();
+    }
+    logActivity('comments', `Replied to FB Comment (${comment?.senderName || req.params.id})`, text.slice(0, 120));
+    res.json({ success: true, comment });
+  } catch (err) {
+    res.status(400).json({ success: false, error: err.response?.data?.error?.message || err.message });
+  }
+});
+
+app.post('/api/comments/:id/message', async (req, res) => {
+  const comment = (db.comments || []).find((c) => c.id === req.params.id);
+  const text = String(req.body?.text || '').trim();
+  if (!text) return res.status(400).json({ success: false, error: 'Message text is required.' });
+
+  try {
+    await sendFbCommentPrivateReply(req.params.id, text);
+    if (comment) {
+      if (!Array.isArray(comment.privateMessages)) comment.privateMessages = [];
+      comment.privateMessages.push({ text, by: 'admin', at: new Date().toISOString() });
+      saveData();
+    }
+    logActivity('comments', `Sent Inbox DM from Comment (${comment?.senderName || req.params.id})`, text.slice(0, 120));
+    res.json({ success: true, comment });
+  } catch (err) {
+    res.status(400).json({ success: false, error: err.response?.data?.error?.message || err.message });
+  }
+});
+
+app.post('/api/comments/:id/hide', async (req, res) => {
+  const comment = (db.comments || []).find((c) => c.id === req.params.id);
+  const token = getEffectiveKey('fbPageToken', 'FB_PAGE_TOKEN');
+  if (!token) return res.status(400).json({ success: false, error: 'Facebook Page Access Token missing.' });
+  const shouldHide = req.body?.hidden !== undefined ? Boolean(req.body.hidden) : !(comment?.hidden);
+
+  try {
+    await axios.post(
+      `https://graph.facebook.com/${GRAPH_API_VERSION}/${req.params.id}`,
+      { is_hidden: shouldHide },
+      { params: { access_token: token }, timeout: 12000 }
+    );
+    if (comment) {
+      comment.hidden = shouldHide;
+      saveData();
+    }
+    res.json({ success: true, hidden: shouldHide });
+  } catch (err) {
+    res.status(400).json({ success: false, error: err.response?.data?.error?.message || err.message });
+  }
+});
+
+app.post('/api/comments/:id/ai-draft', async (req, res) => {
+  const comment = (db.comments || []).find((c) => c.id === req.params.id);
+  if (!comment) return res.status(404).json({ success: false, error: 'Comment not found.' });
+  try {
+    const aiResult = await generateAiSalesReply({
+      channel: 'fb_comment',
+      senderId: comment.senderId || comment.id,
+      userText: `Post: ${(comment.postCaption || '').slice(0, 200)}\nCustomer Comment: ${comment.message}`,
+      isComment: true,
+    });
+    res.json({ success: true, draft: aiResult.replyText });
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
+  }
 });
 
 // Test Owner Mobile SMS / Alert button
