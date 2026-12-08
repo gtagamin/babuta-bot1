@@ -1254,12 +1254,91 @@ async function replyToFbCommentPublic(commentId, text) {
   );
 }
 
-async function sendFbCommentPrivateReply(commentId, text) {
+async function likeFacebookComment(commentId, shouldLike = true) {
+  const token = getEffectiveKey('fbPageToken', 'FB_PAGE_TOKEN');
+  if (!token) throw new Error('Facebook Page Access Token not configured');
+  const url = `https://graph.facebook.com/${GRAPH_API_VERSION}/${commentId}/likes`;
+  if (shouldLike) {
+    await axios.post(url, {}, { params: { access_token: token }, timeout: 12000 });
+  } else {
+    await axios.delete(url, { params: { access_token: token }, timeout: 12000 });
+  }
+  return shouldLike;
+}
+
+const PUBLIC_COMMENT_INBOX_REPLIES = [
+  'ইনবক্স চেক করুন 📩❤️ আপনাকে বিস্তারিত ও ছবি পাঠানো হয়েছে।',
+  'ইনবক্স দেখুন 📩✨ আপনার মেসেজ রিকোয়েস্টে বিস্তারিত দেওয়া হয়েছে।',
+  'আপনাকে ইনবক্সে মেসেজ করা হয়েছে, অনুগ্রহ করে চেক করুন 📩❤️',
+  'ইনবক্স করুন বা মেসেজ রিকোয়েস্ট চেক করুন 📩 প্রোডাক্টের ছবি ও দাম পাঠিয়ে দেওয়া হয়েছে!',
+];
+
+function pickPublicInboxReply(customerName = '') {
+  const base = PUBLIC_COMMENT_INBOX_REPLIES[crypto.randomInt(0, PUBLIC_COMMENT_INBOX_REPLIES.length)];
+  const first = String(customerName || '').trim().split(' ')[0];
+  return first && first !== 'Customer' && first !== 'Facebook' ? `${first}, ${base}` : base;
+}
+
+function matchProductForComment(postId = '', postCaption = '', commentText = '') {
+  // 1. Check Content Training link first (exact post -> product mapping)
+  if (postId) {
+    const trained = (db.trainedContent || []).find((c) => c.fbPostId === postId && c.linkedProductId);
+    if (trained) {
+      const linked = db.products.find((p) => p.id === trained.linkedProductId);
+      if (linked) return linked;
+    }
+  }
+  // 2. Keyword match against postCaption + commentText
+  const hay = `${postCaption || ''} ${commentText || ''}`.toLowerCase();
+  if (hay.trim()) {
+    const scored = db.products
+      .map((p) => {
+        let score = 0;
+        const nameWords = String(p.name || '').toLowerCase().split(/\s+/).filter((w) => w.length > 2);
+        for (const w of nameWords) if (hay.includes(w)) score += 3;
+        if (p.category && hay.includes(p.category.toLowerCase())) score += 2;
+        if (/(bathrobe|বাথরোব|গোসল|রব|towel)/i.test(hay) && /bathrobe/i.test(`${p.name} ${p.category}`)) score += 6;
+        if (/(wrap|blanket|ব্ল্যাঙ্কেট|র‍্যাপ|শেরপা|sherpa|বিয়ার|bear)/i.test(hay) && /(wrap|blanket|sherpa)/i.test(`${p.name} ${p.category}`)) score += 6;
+        return { p, score };
+      })
+      .sort((a, b) => b.score - a.score);
+    if (scored[0] && scored[0].score > 0) return scored[0].p;
+  }
+  return db.products[0] || null;
+}
+
+function buildCommentInboxProductMessage(customerName, product) {
+  const first = String(customerName || '').trim().split(' ')[0];
+  const greet = first && first !== 'Customer' && first !== 'Facebook' ? `আসসালামু আলাইকুম ${first} ❤️` : 'আসসালামু আলাইকুম ❤️';
+  const dhaka = db.settings.dhakaDeliveryCharge || 70;
+  const outside = db.settings.outsideDhakaDeliveryCharge || 130;
+
+  if (!product) {
+    return `${greet}\nআপনি আমাদের ফেসবুক পোস্টে কমেন্ট করেছেন! আমাদের সব প্রোডাক্ট ১০০% ওপেন-বক্স ক্যাশ অন ডেলিভারিতে পাচ্ছেন।\n\nআপনি কোন প্রোডাক্ট বা সাইজ সম্পর্কে আর কিছু জানতে চাচ্ছেন? জানালেই সাহায্য করছি ✨`;
+  }
+
+  const lines = [
+    `${greet}`,
+    `আপনি আমাদের পোস্ট থেকে কমেন্ট করেছেন — **${product.name}** সম্পর্কে জানতে চাইছেন!`,
+    ``,
+    `💰 দাম: ৳${product.askingPrice}`,
+  ];
+  if (product.fabric) lines.push(`🧵 ফেব্রিক: ${product.fabric}`);
+  if (product.sizes) lines.push(`📏 সাইজ: ${product.sizes}`);
+  if (product.colors) lines.push(`🎨 কালার: ${product.colors}`);
+  lines.push(`🚚 ডেলিভারি: ঢাকার ভিতরে ৳${dhaka} | ঢাকার বাইরে ৳${outside} (১০০% ওপেন-বক্স ক্যাশ অন ডেলিভারি)`);
+  lines.push(``);
+  lines.push(`প্রোডাক্টের ছবিগুলো নিচে দিয়ে দিচ্ছি 👇 আর কিছু জানতে চাচ্ছেন বা অর্ডার করতে চান? জানালেই সাহায্য করছি ✨`);
+  return lines.join('\n').replace(/\*\*/g, '');
+}
+
+async function sendFbCommentPrivateReply(commentId, text, productForPhotos = null) {
   const token = getEffectiveKey('fbPageToken', 'FB_PAGE_TOKEN');
   if (!token) throw new Error('Facebook Page Access Token not configured');
 
+  let recipientPsid = null;
   try {
-    await axios.post(
+    const res = await axios.post(
       `https://graph.facebook.com/${GRAPH_API_VERSION}/me/messages`,
       {
         recipient: { comment_id: commentId },
@@ -1267,6 +1346,7 @@ async function sendFbCommentPrivateReply(commentId, text) {
       },
       { params: { access_token: token }, timeout: 15000 }
     );
+    recipientPsid = res.data?.recipient_id || null;
   } catch (err) {
     // Fallback to legacy private_replies endpoint
     await axios.post(
@@ -1275,6 +1355,25 @@ async function sendFbCommentPrivateReply(commentId, text) {
       { params: { access_token: token }, timeout: 15000 }
     );
   }
+
+  let photosSent = 0;
+  if (recipientPsid && productForPhotos) {
+    const imgs = getProductImagesToSend([productForPhotos.id]).slice(0, 3);
+    for (const imgUrl of imgs) {
+      if (/^https?:\/\//i.test(imgUrl)) {
+        await sendMessengerImage(recipientPsid, imgUrl)
+          .then(() => { photosSent++; })
+          .catch((e) => console.error('[Comment DM Photo Error]:', e.response?.data || e.message));
+      }
+    }
+    // Also record in Messenger session so Live Inbox has full context when customer replies!
+    const session = getOrCreateSession('messenger', recipientPsid);
+    session.interestedProduct = productForPhotos.name;
+    appendSessionHistory(session, 'model', text, { imageUrl: imgs[0] || null });
+    saveData();
+  }
+
+  return { recipientPsid, photosSent };
 }
 
 async function sendInstagramMessage(igUserId, text, imageUrl = null) {
@@ -1602,16 +1701,16 @@ async function handleFbCommentEvent(pageId, changeValue) {
   if (!db.settings.commentReplyEnabled) return;
 
   try {
-    const aiResult = await generateAiSalesReply({
-      channel: 'fb_comment',
-      senderId: commenterId || commentId,
-      userText: commentText,
-      isComment: true,
-    });
+    const matchedProd = matchProductForComment(postId, commentRecord.postCaption, commentText);
+    const publicReply = pickPublicInboxReply(commenterName);
+    const inboxMessage = buildCommentInboxProductMessage(commenterName, matchedProd);
 
-    const publicReply =
-      `ধন্যবাদ ${commenterName}! আপনার ইনবক্সে বিস্তারিত ও দাম পাঠানো হয়েছে, অনুগ্রহ করে মেসেজ রিকোয়েস্ট চেক করুন।`;
+    // 1. Auto-Like the customer's comment
+    await likeFacebookComment(commentId, true)
+      .then(() => { commentRecord.liked = true; })
+      .catch(() => {});
 
+    // 2. Public reply: ONLY "ইনবক্স চেক করুন 📩" (NEVER reveal price publicly!)
     await replyToFbCommentPublic(commentId, publicReply)
       .then(() => {
         commentRecord.publicReplies.push({ text: publicReply, by: 'ai', at: new Date().toISOString() });
@@ -1619,9 +1718,14 @@ async function handleFbCommentEvent(pageId, changeValue) {
       })
       .catch((e) => console.error('[FB Comment Public Reply Error]:', e.response?.data || e.message));
 
-    await sendFbCommentPrivateReply(commentId, aiResult.replyText)
-      .then(() => {
-        commentRecord.privateMessages.push({ text: aiResult.replyText, by: 'ai', at: new Date().toISOString() });
+    // 3. Private Inbox DM: Product details + Price + Photos + "আর কিছু জানতে চাচ্ছেন?"
+    await sendFbCommentPrivateReply(commentId, inboxMessage, matchedProd)
+      .then((r) => {
+        commentRecord.privateMessages.push({
+          text: inboxMessage + (r.photosSent ? `\n[📷 ${r.photosSent}টি প্রোডাক্টের ছবি পাঠানো হয়েছে]` : ''),
+          by: 'ai',
+          at: new Date().toISOString(),
+        });
       })
       .catch((e) => console.error('[FB Comment Private Reply Error]:', e.response?.data || e.message));
 
@@ -1632,8 +1736,8 @@ async function handleFbCommentEvent(pageId, changeValue) {
       senderId: commenterId || commentId,
       senderName: commenterName,
       direction: 'out',
-      message: `[Public] ${publicReply}\n[Inbox] ${aiResult.replyText}`,
-      meta: { commentId },
+      message: `[Public] ${publicReply}\n[Inbox] ${inboxMessage}`,
+      meta: { commentId, matchedProductId: matchedProd?.id || null },
     });
   } catch (err) {
     console.error('[FB Comment Handler Error]:', err.response?.data || err.message);
@@ -3481,17 +3585,41 @@ app.post('/api/comments/sync-fb', async (req, res) => {
 app.post('/api/comments/:id/reply', async (req, res) => {
   const comment = (db.comments || []).find((c) => c.id === req.params.id);
   const text = String(req.body?.text || '').trim();
+  const autoInbox = req.body?.autoInbox !== false;
   if (!text) return res.status(400).json({ success: false, error: 'Reply text is required.' });
 
   try {
     await replyToFbCommentPublic(req.params.id, text);
+    let inboxSent = false;
+    let photosSent = 0;
+
     if (comment) {
       if (!Array.isArray(comment.publicReplies)) comment.publicReplies = [];
       comment.publicReplies.push({ text, by: 'admin', at: new Date().toISOString() });
+
+      // If admin replies "ইনবক্স করুন / ইনবক্স দেখুন / inbox" and hasn't DMed yet, auto-send product details + photos!
+      const mentionsInbox = /(ইনবক্স|মেসেজ|inbox|dm|check)/i.test(text);
+      if (autoInbox && mentionsInbox && (!comment.privateMessages || comment.privateMessages.length === 0)) {
+        const matchedProd = matchProductForComment(comment.postId, comment.postCaption, comment.message);
+        const inboxMsg = buildCommentInboxProductMessage(comment.senderName, matchedProd);
+        try {
+          const dmRes = await sendFbCommentPrivateReply(req.params.id, inboxMsg, matchedProd);
+          inboxSent = true;
+          photosSent = dmRes.photosSent || 0;
+          if (!Array.isArray(comment.privateMessages)) comment.privateMessages = [];
+          comment.privateMessages.push({
+            text: inboxMsg + (photosSent ? `\n[📷 ${photosSent}টি ছবি পাঠানো হয়েছে]` : ''),
+            by: 'ai',
+            at: new Date().toISOString(),
+          });
+        } catch (dmErr) {
+          console.warn('[Auto-Inbox on Comment Reply skipped]:', dmErr.response?.data?.error?.message || dmErr.message);
+        }
+      }
       saveData();
     }
     logActivity('comments', `Replied to FB Comment (${comment?.senderName || req.params.id})`, text.slice(0, 120));
-    res.json({ success: true, comment });
+    res.json({ success: true, comment, inboxSent, photosSent });
   } catch (err) {
     res.status(400).json({ success: false, error: err.response?.data?.error?.message || err.message });
   }
@@ -3499,18 +3627,85 @@ app.post('/api/comments/:id/reply', async (req, res) => {
 
 app.post('/api/comments/:id/message', async (req, res) => {
   const comment = (db.comments || []).find((c) => c.id === req.params.id);
-  const text = String(req.body?.text || '').trim();
-  if (!text) return res.status(400).json({ success: false, error: 'Message text is required.' });
+  const matchedProd = comment ? matchProductForComment(comment.postId, comment.postCaption, comment.message) : db.products[0];
+  const text = String(req.body?.text || '').trim() || buildCommentInboxProductMessage(comment?.senderName, matchedProd);
+  const attachPhotos = req.body?.attachPhotos !== false;
 
   try {
-    await sendFbCommentPrivateReply(req.params.id, text);
+    const dmRes = await sendFbCommentPrivateReply(req.params.id, text, attachPhotos ? matchedProd : null);
     if (comment) {
       if (!Array.isArray(comment.privateMessages)) comment.privateMessages = [];
-      comment.privateMessages.push({ text, by: 'admin', at: new Date().toISOString() });
+      comment.privateMessages.push({
+        text: text + (dmRes.photosSent ? `\n[📷 ${dmRes.photosSent}টি প্রোডাক্টের ছবি পাঠানো হয়েছে]` : ''),
+        by: 'admin',
+        at: new Date().toISOString(),
+      });
       saveData();
     }
     logActivity('comments', `Sent Inbox DM from Comment (${comment?.senderName || req.params.id})`, text.slice(0, 120));
-    res.json({ success: true, comment });
+    res.json({ success: true, comment, photosSent: dmRes.photosSent || 0 });
+  } catch (err) {
+    res.status(400).json({ success: false, error: err.response?.data?.error?.message || err.message });
+  }
+});
+
+// 1-Click Smart Handle: Like + Public "ইনবক্স দেখুন 📩" + Private Product Details & Photos!
+app.post('/api/comments/:id/smart-handle', async (req, res) => {
+  const comment = (db.comments || []).find((c) => c.id === req.params.id);
+  if (!comment) return res.status(404).json({ success: false, error: 'Comment not found.' });
+
+  const matchedProd = matchProductForComment(comment.postId, comment.postCaption, comment.message);
+  const publicReply = pickPublicInboxReply(comment.senderName);
+  const inboxMsg = buildCommentInboxProductMessage(comment.senderName, matchedProd);
+
+  const results = { liked: false, publicReplied: false, inboxSent: false, photosSent: 0, errors: [] };
+
+  try {
+    await likeFacebookComment(comment.id, true);
+    comment.liked = true;
+    results.liked = true;
+  } catch (e) {
+    results.errors.push('Like: ' + (e.response?.data?.error?.message || e.message));
+  }
+
+  try {
+    await replyToFbCommentPublic(comment.id, publicReply);
+    if (!Array.isArray(comment.publicReplies)) comment.publicReplies = [];
+    comment.publicReplies.push({ text: publicReply, by: 'admin', at: new Date().toISOString() });
+    results.publicReplied = true;
+  } catch (e) {
+    results.errors.push('Reply: ' + (e.response?.data?.error?.message || e.message));
+  }
+
+  try {
+    const dmRes = await sendFbCommentPrivateReply(comment.id, inboxMsg, matchedProd);
+    if (!Array.isArray(comment.privateMessages)) comment.privateMessages = [];
+    comment.privateMessages.push({
+      text: inboxMsg + (dmRes.photosSent ? `\n[📷 ${dmRes.photosSent}টি প্রোডাক্টের ছবি পাঠানো হয়েছে]` : ''),
+      by: 'admin',
+      at: new Date().toISOString(),
+    });
+    results.inboxSent = true;
+    results.photosSent = dmRes.photosSent || 0;
+  } catch (e) {
+    results.errors.push('Inbox: ' + (e.response?.data?.error?.message || e.message));
+  }
+
+  saveData();
+  logActivity('comments', `1-Click Smart Handled Comment (${comment.senderName})`, `Liked: ${results.liked}, Replied: ${results.publicReplied}, Inbox: ${results.inboxSent}`);
+  res.json({ success: results.publicReplied || results.inboxSent || results.liked, results, comment });
+});
+
+app.post('/api/comments/:id/like', async (req, res) => {
+  const comment = (db.comments || []).find((c) => c.id === req.params.id);
+  const shouldLike = req.body?.like !== undefined ? Boolean(req.body.like) : !(comment?.liked);
+  try {
+    await likeFacebookComment(req.params.id, shouldLike);
+    if (comment) {
+      comment.liked = shouldLike;
+      saveData();
+    }
+    res.json({ success: true, liked: shouldLike });
   } catch (err) {
     res.status(400).json({ success: false, error: err.response?.data?.error?.message || err.message });
   }
@@ -3541,17 +3736,8 @@ app.post('/api/comments/:id/hide', async (req, res) => {
 app.post('/api/comments/:id/ai-draft', async (req, res) => {
   const comment = (db.comments || []).find((c) => c.id === req.params.id);
   if (!comment) return res.status(404).json({ success: false, error: 'Comment not found.' });
-  try {
-    const aiResult = await generateAiSalesReply({
-      channel: 'fb_comment',
-      senderId: comment.senderId || comment.id,
-      userText: `Post: ${(comment.postCaption || '').slice(0, 200)}\nCustomer Comment: ${comment.message}`,
-      isComment: true,
-    });
-    res.json({ success: true, draft: aiResult.replyText });
-  } catch (err) {
-    res.status(500).json({ success: false, error: err.message });
-  }
+  // Never reveal price in public comment! Always draft a warm "ইনবক্স দেখুন 📩" reply.
+  res.json({ success: true, draft: pickPublicInboxReply(comment.senderName) });
 });
 
 // Test Owner Mobile SMS / Alert button

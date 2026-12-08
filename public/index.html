@@ -1585,17 +1585,34 @@
 
             ${historyHtml ? `<div class="space-y-1.5 pl-0 sm:pl-13">${historyHtml}</div>` : ''}
 
-            <div class="pt-2 border-t border-zinc-200/70 dark:border-white/10 space-y-2">
-              <div class="flex flex-col sm:flex-row gap-2">
-                <input id="${inputId}" type="text" placeholder="এখানে কমেন্টের রিপ্লাই বা ইনবক্স মেসেজ লিখুন..." class="flex-1 bg-zinc-50 dark:bg-white/[0.05] border border-zinc-200 dark:border-white/10 rounded-xl px-3.5 py-2 text-xs focus:outline-none focus:border-accent-500" />
+            <div class="pt-2 border-t border-zinc-200/70 dark:border-white/10 space-y-2.5">
+              <!-- Quick Public Reply Chips + 1-Click Smart Handle + Like -->
+              <div class="flex flex-wrap items-center justify-between gap-2">
                 <div class="flex flex-wrap items-center gap-1.5">
-                  <button onclick="generateCommentAiDraft('${safeId}', '${inputId}', this)" class="px-3 py-2 rounded-xl border border-zinc-200 dark:border-white/15 hover:border-accent-500 text-xs font-semibold transition" title="AI দিয়ে রিপ্লাই লিখুন">
+                  <button onclick="document.getElementById('${inputId}').value='ইনবক্স চেক করুন 📩❤️'" class="px-2.5 py-1 rounded-lg bg-zinc-100 dark:bg-white/[0.06] hover:bg-accent-500/15 hover:text-accent-500 text-[11px] font-medium transition">📩 ইনবক্স চেক করুন</button>
+                  <button onclick="document.getElementById('${inputId}').value='আপনাকে ইনবক্সে মেসেজ করা হয়েছে, অনুগ্রহ করে দেখুন 📩✨'" class="px-2.5 py-1 rounded-lg bg-zinc-100 dark:bg-white/[0.06] hover:bg-accent-500/15 hover:text-accent-500 text-[11px] font-medium transition">📩 মেসেজ করা হয়েছে</button>
+                  <button onclick="document.getElementById('${inputId}').value='ইনবক্স করুন 📩 প্রোডাক্টের ছবি ও দাম পাঠিয়ে দেওয়া হয়েছে!'" class="px-2.5 py-1 rounded-lg bg-zinc-100 dark:bg-white/[0.06] hover:bg-accent-500/15 hover:text-accent-500 text-[11px] font-medium transition">📩 ইনবক্স করুন</button>
+                </div>
+                <div class="flex flex-wrap items-center gap-1.5">
+                  <button onclick="toggleLikeComment('${safeId}', ${!c.liked}, this)" class="px-3 py-1.5 rounded-xl border ${c.liked ? 'border-pink-500/50 bg-pink-500/15 text-pink-500 font-bold' : 'border-zinc-200 dark:border-white/15 hover:border-pink-400 text-zinc-600 dark:text-white/75'} text-xs transition">
+                    ${c.liked ? '❤️ Liked' : '👍 Like'}
+                  </button>
+                  <button onclick="smartHandleComment('${safeId}', this)" class="px-3.5 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold shadow-sm transition" title="১ ক্লিকে Like + কমেন্টে 'ইনবক্স দেখুন 📩' + ইনবক্সে ছবি ও দাম পাঠান">
+                    🚀 ১-ক্লিক রিপ্লাই + ইনবক্স (ছবি ও দাম)
+                  </button>
+                </div>
+              </div>
+
+              <div class="flex flex-col sm:flex-row gap-2">
+                <input id="${inputId}" type="text" placeholder="কমেন্টে লিখুন (যেমন: 'ইনবক্স দেখুন 📩') — ইনবক্স লিখলেই অটো ছবি ও দাম মেসেজে যাবে!" class="flex-1 bg-zinc-50 dark:bg-white/[0.05] border border-zinc-200 dark:border-white/10 rounded-xl px-3.5 py-2 text-xs focus:outline-none focus:border-accent-500" />
+                <div class="flex flex-wrap items-center gap-1.5">
+                  <button onclick="generateCommentAiDraft('${safeId}', '${inputId}', this)" class="px-3 py-2 rounded-xl border border-zinc-200 dark:border-white/15 hover:border-accent-500 text-xs font-semibold transition" title="ইনবক্স রিপ্লাই ড্রাফট">
                     ✨ AI ড্রাফট
                   </button>
                   <button onclick="sendPublicCommentReply('${safeId}', '${inputId}', this)" class="px-3.5 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold transition">
                     💬 কমেন্টে রিপ্লাই
                   </button>
-                  <button onclick="sendCommentInboxDm('${safeId}', '${inputId}', this)" class="px-3.5 py-2 rounded-xl bg-accent-500 hover:bg-accent-600 text-white text-xs font-semibold transition">
+                  <button onclick="sendCommentInboxDm('${safeId}', '${inputId}', this)" class="px-3.5 py-2 rounded-xl bg-accent-500 hover:bg-accent-600 text-white text-xs font-semibold transition" title="খালি রাখলে অটো প্রোডাক্টের দাম ও ছবি পাঠাবে">
                     ✉️ ইনবক্সে মেসেজ
                   </button>
                   <button onclick="toggleHideComment('${safeId}', ${!c.hidden})" class="px-3 py-2 rounded-xl border border-zinc-200 dark:border-white/15 hover:border-red-400 text-xs font-medium text-zinc-600 dark:text-white/70 transition">
@@ -1661,7 +1678,7 @@
         const data = await res.json();
         if (!res.ok || !data.success) throw new Error(data.error || 'Reply failed');
         inp.value = '';
-        showToast('✓ ফেসবুক কমেন্টে রিপ্লাই পাঠানো হয়েছে!');
+        showToast(data.inboxSent ? `✓ কমেন্টে রিপ্লাই + ইনবক্সে প্রোডাক্ট ও ${data.photosSent || 0}টি ছবি পাঠানো হয়েছে!` : '✓ ফেসবুক কমেন্টে রিপ্লাই পাঠানো হয়েছে!');
         await loadState(true);
       } catch (err) {
         showToast(err.message, 'error');
@@ -1674,7 +1691,6 @@
     async function sendCommentInboxDm(commentId, inputId, btn) {
       const inp = document.getElementById(inputId);
       const text = (inp?.value || '').trim();
-      if (!text) return showToast('আগে ইনবক্স মেসেজ লিখুন!', 'error');
       const orig = btn.textContent;
       btn.disabled = true;
       btn.textContent = 'পাঠাচ্ছে...';
@@ -1682,18 +1698,56 @@
         const res = await fetch(`/api/comments/${encodeURIComponent(commentId)}/message`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ text }),
+          body: JSON.stringify({ text, attachPhotos: true }),
         });
         const data = await res.json();
         if (!res.ok || !data.success) throw new Error(data.error || 'Inbox DM failed');
-        inp.value = '';
-        showToast('✓ কাস্টমারের ইনবক্সে মেসেজ পাঠানো হয়েছে!');
+        if (inp) inp.value = '';
+        showToast(`✓ কাস্টমারের ইনবক্সে মেসেজ${data.photosSent ? ` ও ${data.photosSent}টি ছবি` : ''} পাঠানো হয়েছে!`);
         await loadState(true);
       } catch (err) {
         showToast(err.message, 'error');
       } finally {
         btn.disabled = false;
         btn.textContent = orig;
+      }
+    }
+
+    async function smartHandleComment(commentId, btn) {
+      const orig = btn.textContent;
+      btn.disabled = true;
+      btn.textContent = 'পাঠাচ্ছে...';
+      try {
+        const res = await fetch(`/api/comments/${encodeURIComponent(commentId)}/smart-handle`, { method: 'POST' });
+        const data = await res.json();
+        if (!res.ok || !data.success) throw new Error(data.results?.errors?.join(' | ') || data.error || 'Failed');
+        const r = data.results || {};
+        showToast(`✓ Like: ${r.liked ? 'হ্যাঁ' : 'না'} | কমেন্ট রিপ্লাই: ${r.publicReplied ? 'হ্যাঁ' : 'না'} | ইনবক্স DM: ${r.inboxSent ? 'হ্যাঁ' : 'না'}${r.photosSent ? ` (${r.photosSent} ছবি)` : ''}`);
+        await loadState(true);
+      } catch (err) {
+        showToast(err.message, 'error');
+      } finally {
+        btn.disabled = false;
+        btn.textContent = orig;
+      }
+    }
+
+    async function toggleLikeComment(commentId, shouldLike, btn) {
+      btn.disabled = true;
+      try {
+        const res = await fetch(`/api/comments/${encodeURIComponent(commentId)}/like`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ like: shouldLike }),
+        });
+        const data = await res.json();
+        if (!res.ok || !data.success) throw new Error(data.error || 'React failed');
+        showToast(shouldLike ? '❤️ কমেন্টে Like দেওয়া হয়েছে!' : 'Like সরানো হয়েছে।');
+        await loadState(true);
+      } catch (err) {
+        showToast(err.message, 'error');
+      } finally {
+        btn.disabled = false;
       }
     }
 
