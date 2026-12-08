@@ -138,6 +138,21 @@
           <span id="badgeRules" class="text-[11px] px-1.5 py-0.5 rounded-md bg-zinc-100 dark:bg-white/10 text-zinc-600 dark:text-white/70 font-medium">0</span>
         </button>
 
+        <button onclick="switchTab('content')" id="nav-content" class="nav-item w-full flex items-center justify-between px-3 py-2.5 rounded-xl text-sm font-medium transition">
+          <span class="flex items-center gap-2.5">
+            <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M15 10l4.553-2.276A1 1 0 0121 8.618v6.764a1 1 0 01-1.447.894L15 14M5 18h8a2 2 0 002-2V8a2 2 0 00-2-2H5a2 2 0 00-2 2v8a2 2 0 002 2z"/></svg>
+            <span data-i18n="nav_content">Content Training</span>
+          </span>
+          <span id="badgeContent" class="text-[11px] px-1.5 py-0.5 rounded-md bg-zinc-100 dark:bg-white/10 text-zinc-600 dark:text-white/70 font-medium">0</span>
+        </button>
+
+        <button onclick="switchTab('insights')" id="nav-insights" class="nav-item w-full flex items-center justify-between px-3 py-2.5 rounded-xl text-sm font-medium transition">
+          <span class="flex items-center gap-2.5">
+            <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z"/></svg>
+            <span data-i18n="nav_insights">Insights &amp; Logs</span>
+          </span>
+        </button>
+
         <button onclick="switchTab('settings')" id="nav-settings" class="nav-item w-full flex items-center justify-between px-3 py-2.5 rounded-xl text-sm font-medium transition">
           <span class="flex items-center gap-2.5">
             <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z"/><path stroke-linecap="round" stroke-linejoin="round" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"/></svg>
@@ -182,6 +197,8 @@
           <option value="orders">Orders</option>
           <option value="products">Products</option>
           <option value="training">AI Training</option>
+          <option value="content">Content Training</option>
+          <option value="insights">Insights &amp; Logs</option>
           <option value="settings">API &amp; Delivery</option>
         </select>
         <h1 id="pageTitle" class="hidden md:block font-display text-base font-bold tracking-tight text-zinc-900 dark:text-white">Overview</h1>
@@ -912,6 +929,106 @@
       </section>
 
       <!-- ================================================================ -->
+      <!-- TAB 4B: CONTENT TRAINING (FB POSTS & REELS -> 1-TIME AI TRAIN)   -->
+      <!-- ================================================================ -->
+      <section id="tab-content" class="tab-panel hidden space-y-5">
+        <div class="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h2 class="font-display text-base font-bold">কনটেন্ট ট্রেনিং (Posts &amp; Reels Training)</h2>
+            <p class="text-xs text-zinc-500 dark:text-white/50">আপনার পেজের পোস্ট, রিল ও ছবি সিঙ্ক করে প্রোডাক্টের সাথে লিংক করুন — যাতে কাস্টমার স্ক্রিনশট দিলেই AI চিনতে পারে!</p>
+          </div>
+          <div class="flex flex-wrap items-center gap-2">
+            <button onclick="syncFbPostsForTraining(this)" class="px-3.5 py-2 rounded-xl border border-zinc-200 dark:border-white/15 bg-white dark:bg-white/[0.04] hover:border-accent-500/50 text-xs font-semibold transition">
+              🔄 পেজ সিঙ্ক করুন (Sync FB)
+            </button>
+            <label class="px-4 py-2 rounded-xl bg-accent-500 hover:bg-accent-600 text-white text-xs font-semibold cursor-pointer transition">
+              + Upload Photo / Reel
+              <input type="file" accept="image/*,video/*" onchange="uploadTrainingContent(event)" class="hidden" />
+            </label>
+          </div>
+        </div>
+
+        <div class="flex items-center gap-1.5">
+          <button onclick="setContentFilter('all')" id="cflt-all" class="cflt-btn px-3 py-1 rounded-lg text-xs font-semibold bg-accent-500 text-white">সব</button>
+          <button onclick="setContentFilter('trained')" id="cflt-trained" class="cflt-btn px-3 py-1 rounded-lg text-xs font-medium text-zinc-500 dark:text-white/55">ট্রেইন করা</button>
+          <button onclick="setContentFilter('untrained')" id="cflt-untrained" class="cflt-btn px-3 py-1 rounded-lg text-xs font-medium text-zinc-500 dark:text-white/55">ট্রেইন করা হয়নি</button>
+        </div>
+
+        <div class="grid grid-cols-1 lg:grid-cols-12 gap-5">
+          <!-- Left: Posts & Reels Visual Grid -->
+          <div class="lg:col-span-8">
+            <div id="contentGrid" class="grid grid-cols-2 sm:grid-cols-3 gap-4"></div>
+          </div>
+
+          <!-- Right: Presswayy-style Content Inspector Panel -->
+          <div class="lg:col-span-4 bg-white dark:bg-white/[0.04] border border-zinc-200/80 dark:border-white/10 rounded-2xl p-5 space-y-4 h-fit sticky top-20">
+            <div class="flex items-center justify-between">
+              <h3 class="font-display text-sm font-bold">Content Inspector</h3>
+              <button id="btnDeleteContent" onclick="deleteSelectedContent()" class="hidden text-xs text-red-400 hover:underline">Delete</button>
+            </div>
+            <div id="contentInspectorEmpty" class="text-xs text-zinc-400 py-10 text-center">
+              বাম পাশ থেকে যেকোনো পোস্ট বা রিল সিলেক্ট করুন — অথবা উপরে <strong>"🔄 পেজ সিঙ্ক করুন"</strong> চাপুন!
+            </div>
+            <div id="contentInspectorBody" class="hidden space-y-4">
+              <div id="ciMediaWrap" class="rounded-xl overflow-hidden bg-black/40 border border-white/10 max-h-56 flex items-center justify-center"></div>
+              <p id="ciCaption" class="text-xs text-zinc-600 dark:text-white/75 leading-relaxed max-h-24 overflow-y-auto"></p>
+              <div>
+                <label class="block text-xs text-zinc-500 dark:text-white/55 mb-1">প্রোডাক্ট যোগ করুন (Link Product)</label>
+                <select id="ciProductSelect" class="w-full bg-zinc-50 dark:bg-warm-900 border border-zinc-200 dark:border-white/10 rounded-xl px-3 py-2 text-xs"></select>
+              </div>
+              <button id="btnTrainSelectedContent" onclick="trainSelectedContent(this)" class="w-full py-2.5 rounded-xl bg-accent-500 hover:bg-accent-600 text-white text-xs font-bold shadow-sm transition">
+                ✨ এগুলো আপনার AI-কে শেখান
+              </button>
+              <div id="ciMemoryBox" class="hidden p-3 rounded-xl bg-emerald-500/10 border border-emerald-500/25 text-xs space-y-1">
+                <div class="font-bold text-emerald-500">✓ AI Visual Memory Saved (0 Repeat Cost)</div>
+                <div id="ciMemoryText" class="text-zinc-600 dark:text-white/80 leading-relaxed"></div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ================================================================ -->
+      <!-- TAB 4C: INSIGHTS HUB (CHAT SUMMARIES + PERFORMANCE + ACTIVITY)   -->
+      <!-- ================================================================ -->
+      <section id="tab-insights" class="tab-panel hidden space-y-5">
+        <div class="flex flex-wrap items-center justify-between gap-3">
+          <div class="flex items-center gap-1.5 bg-white dark:bg-white/[0.04] p-1 rounded-xl border border-zinc-200 dark:border-white/10">
+            <button onclick="switchInsightSub('summaries')" id="isub-summaries" class="isub-btn px-3.5 py-1.5 rounded-lg text-xs font-semibold bg-accent-500 text-white">চ্যাট সামারি (Summaries)</button>
+            <button onclick="switchInsightSub('performance')" id="isub-performance" class="isub-btn px-3.5 py-1.5 rounded-lg text-xs font-medium text-zinc-500 dark:text-white/60">পারফরম্যান্স (Performance)</button>
+            <button onclick="switchInsightSub('activity')" id="isub-activity" class="isub-btn px-3.5 py-1.5 rounded-lg text-xs font-medium text-zinc-500 dark:text-white/60">অ্যাক্টিভিটি লগ (Activity Log)</button>
+          </div>
+          <button onclick="generateAllChatSummaries(this)" class="px-4 py-2 rounded-xl bg-accent-500 hover:bg-accent-600 text-white text-xs font-semibold transition">
+            ✨ সব চ্যাটের সামারি তৈরি করুন
+          </button>
+        </div>
+
+        <!-- Sub 1: Chat Summaries Hub -->
+        <div id="insight-summaries" class="insight-sub space-y-3">
+          <div class="bg-white dark:bg-white/[0.04] border border-zinc-200/80 dark:border-white/10 rounded-2xl overflow-hidden">
+            <div class="px-5 py-3.5 border-b border-zinc-200/70 dark:border-white/10">
+              <h3 class="font-display text-sm font-bold">প্রতিটা চ্যাটের ছোট্ট AI সামারি</h3>
+              <p class="text-xs text-zinc-500 dark:text-white/45">পুরো চ্যাট না পড়েই এক লাইনে বুঝে নিন কে কী চেয়েছেন ও এরপর কী করতে হবে।</p>
+            </div>
+            <div id="chatSummariesTable" class="divide-y divide-zinc-100 dark:divide-white/[0.06]"></div>
+          </div>
+        </div>
+
+        <!-- Sub 2: Performance Metrics -->
+        <div id="insight-performance" class="insight-sub hidden space-y-4">
+          <div id="performanceCardsGrid" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4"></div>
+        </div>
+
+        <!-- Sub 3: Activity Log -->
+        <div id="insight-activity" class="insight-sub hidden">
+          <div class="bg-white dark:bg-white/[0.04] border border-zinc-200/80 dark:border-white/10 rounded-2xl p-5 space-y-3">
+            <h3 class="font-display text-sm font-bold">Real-Time AI Activity Log</h3>
+            <div id="activityLogList" class="space-y-2 text-xs"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ================================================================ -->
       <!-- TAB 5: API, STEADFAST & DELIVERY                                 -->
       <!-- ================================================================ -->
       <section id="tab-settings" class="tab-panel hidden space-y-5">
@@ -1135,6 +1252,8 @@
         nav_orders: 'Orders & Courier',
         nav_products: 'Products & Photos',
         nav_training: 'AI Training',
+        nav_content: 'Content Training',
+        nav_insights: 'Insights & Logs',
         nav_settings: 'API & Delivery',
         kpi_revenue: 'Active COD Revenue',
         kpi_orders: 'Total Orders',
@@ -1149,6 +1268,8 @@
         nav_orders: 'অর্ডার ও কুরিয়ার',
         nav_products: 'প্রোডাক্ট ও ছবি',
         nav_training: 'এআই ট্রেনিং',
+        nav_content: 'কনটেন্ট ট্রেনিং',
+        nav_insights: 'ইনসাইট ও লগ',
         nav_settings: 'এপিআই ও ডেলিভারি',
         kpi_revenue: 'মোট COD সেল',
         kpi_orders: 'মোট অর্ডার',
@@ -1213,6 +1334,8 @@
         orders: uiLang === 'bn' ? 'অর্ডার ও স্টেডফাস্ট' : 'Orders & Steadfast Dispatch',
         products: uiLang === 'bn' ? 'প্রোডাক্ট ও ছবি' : 'Products, Bargaining & Photos',
         training: uiLang === 'bn' ? 'এআই ট্রেনিং স্টুডিও' : 'AI Training Studio',
+        content: uiLang === 'bn' ? 'কনটেন্ট ট্রেনিং (পোস্ট ও রিল)' : 'Content Training (Posts & Reels)',
+        insights: uiLang === 'bn' ? 'ইনসাইট, চ্যাট সামারি ও লগ' : 'Insights, Summaries & Activity',
         settings: uiLang === 'bn' ? 'এপিআই ও ডেলিভারি' : 'API, Steadfast & Delivery',
       };
       document.getElementById('pageTitle').textContent = titles[tab] || 'Dashboard';
@@ -1278,6 +1401,8 @@
       document.getElementById('badgeOrders').textContent = st.totalOrders ?? 0;
       document.getElementById('badgeProducts').textContent = st.activeProducts ?? 0;
       document.getElementById('badgeRules').textContent = (appState.trainingRules || []).length;
+      const bc = document.getElementById('badgeContent');
+      if (bc) bc.textContent = (appState.trainedContent || []).length;
 
       document.getElementById('toggleAiReply').checked = Boolean(s.aiReplyEnabled);
       document.getElementById('toggleVoiceReply').checked = s.voiceReplyEnabled !== false;
@@ -1321,6 +1446,284 @@
       renderOrders();
       renderProducts();
       renderTrainingRules();
+      renderContentTraining();
+      renderInsightsHub();
+    }
+
+    // ---- CONTENT TRAINING (FB POSTS/REELS) ----
+    let contentFilter = 'all';
+    let selectedContentId = null;
+
+    function setContentFilter(f) {
+      contentFilter = f;
+      document.querySelectorAll('.cflt-btn').forEach((b) => {
+        b.className = 'cflt-btn px-3 py-1 rounded-lg text-xs font-medium text-zinc-500 dark:text-white/55';
+      });
+      const el = document.getElementById('cflt-' + f);
+      if (el) el.className = 'cflt-btn px-3 py-1 rounded-lg text-xs font-semibold bg-accent-500 text-white';
+      renderContentTraining();
+    }
+
+    function renderContentTraining() {
+      const grid = document.getElementById('contentGrid');
+      if (!grid) return;
+      let items = appState.trainedContent || [];
+      if (contentFilter === 'trained') items = items.filter((c) => c.trained);
+      else if (contentFilter === 'untrained') items = items.filter((c) => !c.trained);
+
+      if (items.length === 0) {
+        grid.innerHTML = '<div class="col-span-full text-center py-12 text-xs text-zinc-400 bg-white dark:bg-white/[0.03] rounded-2xl border border-zinc-200 dark:border-white/10">কোনো পোস্ট/রিল নেই — উপরে <strong>"🔄 পেজ সিঙ্ক করুন"</strong> অথবা <strong>"+ Upload Photo / Reel"</strong> চাপুন!</div>';
+      } else {
+        grid.innerHTML = items
+          .map((c) => {
+            const active = c.id === selectedContentId;
+            return `
+              <button onclick="selectContentItem('${c.id}')" class="text-left rounded-2xl overflow-hidden bg-white dark:bg-white/[0.04] border transition ${active ? 'border-accent-500 ring-2 ring-accent-500/30' : 'border-zinc-200/80 dark:border-white/10 hover:border-accent-500/40'}">
+                <div class="relative h-40 bg-zinc-900 overflow-hidden">
+                  ${
+                    c.mediaUrl
+                      ? (/\.mp4|\.mov|\.webm/i.test(c.mediaUrl)
+                          ? `<video src="${escapeHtml(c.mediaUrl)}" class="w-full h-full object-cover" muted></video>`
+                          : `<img src="${escapeHtml(c.mediaUrl)}" class="w-full h-full object-cover" />`)
+                      : `<div class="w-full h-full flex items-center justify-center text-xs text-white/40">Text Post</div>`
+                  }
+                  <span class="absolute top-2 left-2 px-2 py-0.5 rounded-md bg-black/70 text-white text-[10px] font-semibold uppercase">${c.mediaType === 'reel' ? '🎬 রিল' : '🖼️ ছবি'}</span>
+                  ${c.trained ? '<span class="absolute top-2 right-2 px-2 py-0.5 rounded-md bg-emerald-500 text-white text-[10px] font-bold">✓ ট্রেইনড</span>' : ''}
+                </div>
+                <div class="p-3 space-y-1">
+                  <p class="text-xs line-clamp-2 text-zinc-700 dark:text-white/80">${escapeHtml(c.caption || '')}</p>
+                  <div class="text-[10px] text-zinc-400">${formatTime(c.createdAt)}</div>
+                </div>
+              </button>`;
+          })
+          .join('');
+      }
+
+      const sel = (appState.trainedContent || []).find((c) => c.id === selectedContentId);
+      const emptyEl = document.getElementById('contentInspectorEmpty');
+      const bodyEl = document.getElementById('contentInspectorBody');
+      const delBtn = document.getElementById('btnDeleteContent');
+
+      if (!sel) {
+        emptyEl.classList.remove('hidden');
+        bodyEl.classList.add('hidden');
+        delBtn.classList.add('hidden');
+        return;
+      }
+
+      emptyEl.classList.add('hidden');
+      bodyEl.classList.remove('hidden');
+      delBtn.classList.remove('hidden');
+
+      const mediaWrap = document.getElementById('ciMediaWrap');
+      mediaWrap.innerHTML = sel.mediaUrl
+        ? (/\.mp4|\.mov|\.webm/i.test(sel.mediaUrl)
+            ? `<video src="${escapeHtml(sel.mediaUrl)}" controls class="w-full max-h-56"></video>`
+            : `<img src="${escapeHtml(sel.mediaUrl)}" class="w-full max-h-56 object-contain" />`)
+        : '<div class="py-8 text-xs text-white/40">No Media Preview</div>';
+
+      document.getElementById('ciCaption').textContent = sel.caption || '';
+      const prodSel = document.getElementById('ciProductSelect');
+      prodSel.innerHTML =
+        '<option value="">-- Select Product --</option>' +
+        (appState.products || []).map((p) => `<option value="${escapeHtml(p.id)}" ${p.id === sel.linkedProductId ? 'selected' : ''}>${escapeHtml(p.name)} (৳${p.askingPrice})</option>`).join('');
+
+      const memBox = document.getElementById('ciMemoryBox');
+      if (sel.visualMemory) {
+        memBox.classList.remove('hidden');
+        document.getElementById('ciMemoryText').textContent = sel.visualMemory;
+      } else {
+        memBox.classList.add('hidden');
+      }
+    }
+
+    function selectContentItem(id) {
+      selectedContentId = id;
+      renderContentTraining();
+    }
+
+    async function syncFbPostsForTraining(btn) {
+      const orig = btn.textContent;
+      btn.disabled = true;
+      btn.textContent = 'Syncing FB...';
+      try {
+        const res = await fetch('/api/content/sync-fb', { method: 'POST' });
+        const data = await res.json();
+        if (!res.ok || !data.success) throw new Error(data.error || 'Sync failed');
+        showToast(`Synced ${data.totalFound} posts (${data.added} new)!`);
+        await loadState(true);
+      } catch (err) {
+        showToast(err.message, 'error');
+      } finally {
+        btn.disabled = false;
+        btn.textContent = orig;
+      }
+    }
+
+    async function uploadTrainingContent(e) {
+      const file = e.target.files?.[0];
+      if (!file) return;
+      const dataUrl = await new Promise((resolve) => {
+        const r = new FileReader();
+        r.onload = () => resolve(r.result);
+        r.readAsDataURL(file);
+      });
+      const upRes = await fetch('/api/upload-image', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ dataUrl, filename: file.name }),
+      });
+      const upData = await upRes.json();
+      if (upData.success && upData.url) {
+        const addRes = await fetch('/api/content/add', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            mediaUrl: upData.url,
+            mediaType: upData.mediaKind === 'video' ? 'reel' : 'photo',
+            caption: file.name,
+          }),
+        });
+        const addData = await addRes.json();
+        if (addData.success) {
+          selectedContentId = addData.item.id;
+          showToast('Uploaded! এখন ডান পাশ থেকে প্রোডাক্ট সিলেক্ট করে AI-কে শেখান।');
+          await loadState(true);
+        }
+      }
+      e.target.value = '';
+    }
+
+    async function trainSelectedContent(btn) {
+      if (!selectedContentId) return;
+      const linkedProductId = document.getElementById('ciProductSelect').value;
+      const orig = btn.textContent;
+      btn.disabled = true;
+      btn.textContent = 'AI শিখছে...';
+      try {
+        const res = await fetch(`/api/content/${selectedContentId}/train`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ linkedProductId }),
+        });
+        const data = await res.json();
+        if (!res.ok || !data.success) throw new Error(data.error || 'Training failed');
+        showToast('✓ AI এই কনটেন্ট শিখে নিয়েছে!');
+        await loadState(true);
+      } catch (err) {
+        showToast(err.message, 'error');
+      } finally {
+        btn.disabled = false;
+        btn.textContent = orig;
+      }
+    }
+
+    async function deleteSelectedContent() {
+      if (!selectedContentId || !confirm('Remove this content item?')) return;
+      await fetch(`/api/content/${selectedContentId}`, { method: 'DELETE' });
+      selectedContentId = null;
+      loadState(true);
+    }
+
+    // ---- INSIGHTS HUB (CHAT SUMMARIES + PERFORMANCE + ACTIVITY LOG) ----
+    function switchInsightSub(sub) {
+      document.querySelectorAll('.insight-sub').forEach((el) => el.classList.add('hidden'));
+      document.getElementById('insight-' + sub)?.classList.remove('hidden');
+      document.querySelectorAll('.isub-btn').forEach((b) => {
+        b.className = 'isub-btn px-3.5 py-1.5 rounded-lg text-xs font-medium text-zinc-500 dark:text-white/60';
+      });
+      const active = document.getElementById('isub-' + sub);
+      if (active) active.className = 'isub-btn px-3.5 py-1.5 rounded-lg text-xs font-semibold bg-accent-500 text-white';
+    }
+
+    function renderInsightsHub() {
+      const sumEl = document.getElementById('chatSummariesTable');
+      if (sumEl) {
+        const convs = appState.conversations || [];
+        sumEl.innerHTML = convs.length === 0
+          ? '<div class="p-8 text-center text-xs text-zinc-400">কোনো চ্যাট নেই।</div>'
+          : convs
+              .map(
+                (c) => `
+              <div class="px-5 py-3.5 flex flex-wrap items-center justify-between gap-3 hover:bg-zinc-50 dark:hover:bg-white/[0.02]">
+                <div class="min-w-0 flex-1">
+                  <div class="flex items-center gap-2">
+                    <span class="text-xs font-bold">${escapeHtml(c.customerName)}</span>
+                    <span class="text-[10px] px-1.5 py-0.5 rounded bg-white/10 uppercase">${escapeHtml(c.channel)}</span>
+                    ${c.hasConfirmedOrder ? '<span class="text-[10px] px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-500 font-semibold">Ordered</span>' : ''}
+                  </div>
+                  <p class="text-xs text-zinc-600 dark:text-white/75 mt-1 leading-relaxed">${escapeHtml(c.chatSummary || c.lastMessage || 'No summary yet — click Generate above.')}</p>
+                </div>
+                <button onclick="selectedConvKey='${escapeHtml(c.key)}';switchTab('inbox');" class="px-3 py-1.5 rounded-lg border border-zinc-200 dark:border-white/15 text-xs font-semibold hover:border-accent-500 shrink-0">
+                  Open Chat →
+                </button>
+              </div>`
+              )
+              .join('');
+      }
+
+      const perfEl = document.getElementById('performanceCardsGrid');
+      if (perfEl) {
+        const orders = (appState.orders || []).filter((o) => o.status !== 'Cancelled');
+        const avgOrder = orders.length > 0 ? Math.round(orders.reduce((s, o) => s + (Number(o.totalCod) || 0), 0) / orders.length) : 0;
+        const u = appState.usage || {};
+        const totalHandled = (u.instantZeroQuota || 0) + (u.totalUsed || 0);
+        const savedPct = totalHandled > 0 ? Math.round(((u.instantZeroQuota || 0) / totalHandled) * 100) : 0;
+        const trainedCnt = (appState.trainedContent || []).filter((c) => c.trained).length;
+
+        const cards = [
+          { label: 'Conversion Rate', val: `${appState.stats?.conversionRate ?? 0}%`, sub: 'Chats turned into orders' },
+          { label: 'Avg Order Value', val: `৳${avgOrder.toLocaleString()}`, sub: 'Average COD per order' },
+          { label: 'Instant Quota Saved', val: `${savedPct}%`, sub: `${u.instantZeroQuota || 0} zero-cost replies today` },
+          { label: 'Trained Posts / Reels', val: `${trainedCnt}`, sub: 'Indexed for visual matching' },
+        ];
+        perfEl.innerHTML = cards
+          .map(
+            (k) => `
+            <div class="rounded-2xl p-5 bg-white dark:bg-white/[0.04] border border-zinc-200/80 dark:border-white/10">
+              <div class="text-xs text-zinc-500 dark:text-white/50">${k.label}</div>
+              <div class="font-display text-2xl font-bold text-accent-500 dark:text-accent-400 mt-1">${k.val}</div>
+              <div class="text-[11px] text-zinc-400 mt-1">${k.sub}</div>
+            </div>`
+          )
+          .join('');
+      }
+
+      const actEl = document.getElementById('activityLogList');
+      if (actEl) {
+        const logs = appState.activityLog || [];
+        actEl.innerHTML = logs.length === 0
+          ? '<div class="text-zinc-400 py-6 text-center">No activity logged yet.</div>'
+          : logs
+              .map(
+                (a) => `
+              <div class="p-3 rounded-xl bg-zinc-50 dark:bg-white/[0.03] border border-zinc-200/70 dark:border-white/10 flex items-start justify-between gap-3">
+                <div>
+                  <div class="font-semibold">${escapeHtml(a.title)}</div>
+                  <div class="text-[11px] text-zinc-500 dark:text-white/55 mt-0.5">${escapeHtml(a.detail)}</div>
+                </div>
+                <span class="text-[10px] text-zinc-400 shrink-0">${formatTime(a.timestamp)}</span>
+              </div>`
+              )
+              .join('');
+      }
+    }
+
+    async function generateAllChatSummaries(btn) {
+      const orig = btn.textContent;
+      btn.disabled = true;
+      btn.textContent = 'Generating...';
+      try {
+        const res = await fetch('/api/insights/summarize-all', { method: 'POST' });
+        const data = await res.json();
+        showToast(`Generated ${data.summarized || 0} chat summaries!`);
+        await loadState(true);
+      } catch (err) {
+        showToast(err.message, 'error');
+      } finally {
+        btn.disabled = false;
+        btn.textContent = orig;
+      }
     }
 
     function renderQuotaTracker() {

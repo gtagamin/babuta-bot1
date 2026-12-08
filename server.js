@@ -63,6 +63,8 @@ function getDefaultData() {
     callLogs: [],
     notifications: [],
     campaigns: [],
+    trainedContent: [],
+    activityLog: [],
     usage: {
       date: new Date().toISOString().slice(0, 10),
       instantZeroQuota: 0,
@@ -151,6 +153,8 @@ function loadData() {
       callLogs: Array.isArray(parsed.callLogs) ? parsed.callLogs : [],
       notifications: Array.isArray(parsed.notifications) ? parsed.notifications : [],
       campaigns: Array.isArray(parsed.campaigns) ? parsed.campaigns : [],
+      trainedContent: Array.isArray(parsed.trainedContent) ? parsed.trainedContent : [],
+      activityLog: Array.isArray(parsed.activityLog) ? parsed.activityLog : [],
       usage: parsed.usage && typeof parsed.usage === 'object' ? { ...defaults.usage, ...parsed.usage, limits: { ...defaults.usage.limits, ...(parsed.usage.limits || {}) } } : defaults.usage,
       chatLogs: Array.isArray(parsed.chatLogs) ? parsed.chatLogs : [],
       sessions: parsed.sessions && typeof parsed.sessions === 'object' ? parsed.sessions : {},
@@ -214,6 +218,19 @@ function generateOrderId() {
     id = `BAB-${num}`;
   } while (existing.has(id));
   return id;
+}
+
+function logActivity(type, title, detail = '') {
+  if (!Array.isArray(db.activityLog)) db.activityLog = [];
+  db.activityLog.unshift({
+    id: `act-${Date.now()}-${crypto.randomInt(100, 999)}`,
+    type,
+    title,
+    detail: String(detail || '').slice(0, 220),
+    timestamp: new Date().toISOString(),
+  });
+  if (db.activityLog.length > 150) db.activityLog = db.activityLog.slice(0, 150);
+  saveData();
 }
 
 function addChatLog(entry) {
@@ -582,7 +599,18 @@ function buildSystemInstruction() {
     ? `\n\n=== EXTRA OWNER INSTRUCTIONS ===\n${db.settings.customInstructions.trim()}`
     : '';
 
-  return `You are the official AI Sales & Customer Support Assistant for "BABUTA", a beloved Bangladeshi baby products brand.${trainingText}${customNotes}
+  const trainedPosts = (db.trainedContent || []).filter((c) => c.trained && c.visualMemory);
+  const contentTrainingText = trainedPosts.length
+    ? `\n\n=== TRAINED FACEBOOK POSTS / REELS VISUAL MEMORY (1-TIME INDEXED) ===\n` +
+      trainedPosts
+        .map((c, i) => {
+          const linked = db.products.find((p) => p.id === c.linkedProductId);
+          return `${i + 1}. [${c.mediaType || 'post'}] Linked Product: ${linked ? `${linked.name} (ID: ${linked.id}, Asking ${linked.askingPrice} BDT)` : 'General'} -> Visual Cues: ${c.visualMemory}`;
+        })
+        .join('\n')
+    : '';
+
+  return `You are the official AI Sales & Customer Support Assistant for "BABUTA", a beloved Bangladeshi baby products brand.${trainingText}${contentTrainingText}${customNotes}
 
 === BRAND TONE, FORMATTING & EMOJI RULES (VERY IMPORTANT!) ===
 1. Match the customer's language naturally:
@@ -1083,6 +1111,7 @@ async function handleAiAction(aiResult, channel, senderId) {
 
     meta.orderId = newOrder.id;
     meta.totalCod = newOrder.totalCod;
+    logActivity('order', `New Order Captured: ${newOrder.id}`, `${newOrder.customerName} (${newOrder.phone}) • ${newOrder.productName} • ৳${newOrder.totalCod}`);
 
     // Notify owner of new confirmed order
     sendOwnerMobileAlert({
@@ -2136,6 +2165,8 @@ app.get('/api/state', (req, res) => {
     callLogs: db.callLogs || [],
     notifications: db.notifications || [],
     campaigns: db.campaigns || [],
+    trainedContent: db.trainedContent || [],
+    activityLog: db.activityLog || [],
     chatLogs: db.chatLogs,
     conversations,
     usage: {
@@ -3132,6 +3163,157 @@ app.post('/api/tts', async (req, res) => {
 // Public Customer AI Voice Call Page
 app.get('/call', (req, res) => {
   res.sendFile(path.join(__dirname, 'public', 'call.html'));
+});
+
+// ============================================================================
+// CONTENT TRAINING (SYNC FB POSTS/REELS + UPLOAD + 1-TIME AI VISUAL TRAINING)
+// ============================================================================
+
+app.post('/api/content/sync-fb', async (req, res) => {
+  const token = getEffectiveKey('fbPageToken', 'FB_PAGE_TOKEN');
+  if (!token) return res.status(400).json({ success: false, error: 'Facebook Page Token is missing.' });
+
+  try {
+    const postRes = await axios.get(`https://graph.facebook.com/${GRAPH_API_VERSION}/me/posts`, {
+      params: {
+        fields: 'id,message,full_picture,created_time,permalink_url,attachments{media_type,type,url}',
+        limit: 20,
+        access_token: token,
+      },
+      timeout: 15000,
+    });
+
+    const posts = postRes.data?.data || [];
+    if (!Array.isArray(db.trainedContent)) db.trainedContent = [];
+    const existingIds = new Set(db.trainedContent.map((c) => c.fbPostId).filter(Boolean));
+    let added = 0;
+
+    for (const p of posts) {
+      if (!p.id || existingIds.has(p.id)) continue;
+      const att = p.attachments?.data?.[0];
+      const mediaType = /video|reel/i.test(att?.media_type || att?.type || '') ? 'reel' : 'photo';
+      db.trainedContent.unshift({
+        id: `cnt-${Date.now()}-${crypto.randomInt(100, 999)}`,
+        fbPostId: p.id,
+        source: 'facebook',
+        mediaType,
+        mediaUrl: p.full_picture || '',
+        caption: p.message || '(No caption)',
+        permalinkUrl: p.permalink_url || '',
+        createdAt: p.created_time || new Date().toISOString(),
+        linkedProductId: '',
+        visualMemory: '',
+        trained: false,
+      });
+      added++;
+    }
+
+    saveData();
+    logActivity('content', `Synced Facebook Page Posts`, `Found ${posts.length} posts, added ${added} new items for Content Training.`);
+    res.json({ success: true, totalFound: posts.length, added });
+  } catch (err) {
+    res.status(400).json({ success: false, error: err.response?.data?.error?.message || err.message });
+  }
+});
+
+app.post('/api/content/add', (req, res) => {
+  const { mediaUrl, mediaType = 'photo', caption = '', linkedProductId = '' } = req.body || {};
+  if (!mediaUrl) return res.status(400).json({ success: false, error: 'Upload a photo or video first.' });
+
+  const item = {
+    id: `cnt-${Date.now()}-${crypto.randomInt(100, 999)}`,
+    fbPostId: null,
+    source: 'upload',
+    mediaType,
+    mediaUrl,
+    caption: String(caption || '').trim() || 'Uploaded Content',
+    permalinkUrl: '',
+    createdAt: new Date().toISOString(),
+    linkedProductId: String(linkedProductId || ''),
+    visualMemory: '',
+    trained: false,
+  };
+  if (!Array.isArray(db.trainedContent)) db.trainedContent = [];
+  db.trainedContent.unshift(item);
+  saveData();
+  res.json({ success: true, item });
+});
+
+app.post('/api/content/:id/train', async (req, res) => {
+  const item = (db.trainedContent || []).find((c) => c.id === req.params.id);
+  if (!item) return res.status(404).json({ success: false, error: 'Content item not found.' });
+
+  const { linkedProductId } = req.body || {};
+  if (linkedProductId !== undefined) item.linkedProductId = String(linkedProductId || '');
+
+  const apiKey = getEffectiveKey('geminiApiKey', 'GEMINI_API_KEY');
+  if (!apiKey) return res.status(400).json({ success: false, error: 'Gemini API Key is required.' });
+
+  try {
+    const ai = new GoogleGenAI({ apiKey });
+    const prod = db.products.find((p) => p.id === item.linkedProductId);
+    const parts = [];
+
+    if (item.mediaUrl) {
+      if (item.mediaUrl.startsWith('/uploads/')) {
+        const fp = path.join(__dirname, 'public', item.mediaUrl.replace(/^\/+/, ''));
+        if (fs.existsSync(fp)) {
+          const ext = path.extname(fp).toLowerCase();
+          const mimeMap = { '.mp4': 'video/mp4', '.mov': 'video/quicktime', '.webm': 'video/webm', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.png': 'image/png', '.webp': 'image/webp' };
+          parts.push({ inlineData: { data: fs.readFileSync(fp).toString('base64'), mimeType: mimeMap[ext] || 'image/jpeg' } });
+        }
+      } else if (/^https?:\/\//i.test(item.mediaUrl)) {
+        const imgPart = await downloadImageAsInlinePart(item.mediaUrl).catch(() => null);
+        if (imgPart) parts.push(imgPart);
+      }
+    }
+
+    parts.push(
+      `Index this Facebook Post/Reel ONCE for BABUTA (${prod ? prod.name : 'Baby Product'}). Caption: "${item.caption.slice(0, 400)}". Write a compact 35-word visual & offer summary so future customer screenshots of this post/reel match instantly without re-scanning.`
+    );
+
+    const r = await ai.models.generateContent({ model: GEMINI_MODEL, contents: parts });
+    item.visualMemory = (r.text || '').replace(/\*\*/g, '').replace(/\s+/g, ' ').trim();
+    item.trained = true;
+    saveData();
+    logActivity('content', `Trained AI on ${item.mediaType}`, `${prod ? prod.name + ' • ' : ''}${item.visualMemory.slice(0, 100)}`);
+    res.json({ success: true, item });
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+app.delete('/api/content/:id', (req, res) => {
+  db.trainedContent = (db.trainedContent || []).filter((c) => c.id !== req.params.id);
+  saveData();
+  res.json({ success: true });
+});
+
+// Bulk Summarize recent unsummarized chats for the Chat Summaries Hub
+app.post('/api/insights/summarize-all', async (req, res) => {
+  const apiKey = getEffectiveKey('geminiApiKey', 'GEMINI_API_KEY');
+  if (!apiKey) return res.status(400).json({ success: false, error: 'Gemini API Key missing.' });
+
+  const sessions = Object.values(db.sessions)
+    .filter((s) => (s.history || []).length >= 2 && !s.chatSummary)
+    .slice(0, 8);
+
+  const ai = new GoogleGenAI({ apiKey });
+  let count = 0;
+  for (const s of sessions) {
+    try {
+      const lines = s.history.slice(-12).map((m) => `${m.role === 'user' ? 'Customer' : 'AI'}: ${m.text}`).join('\n');
+      const r = await ai.models.generateContent({
+        model: 'gemini-2.5-flash-lite',
+        contents: [`Write a 1-line crisp Bengali summary of what this customer wanted, phone/price if mentioned, and next action (no ** stars):\n${lines}`],
+      });
+      s.chatSummary = (r.text || '').replace(/\*\*/g, '').trim();
+      count++;
+    } catch {}
+  }
+  saveData();
+  logActivity('insights', `Generated ${count} AI Chat Summaries`, 'Updated Chat Summaries Hub');
+  res.json({ success: true, summarized: count });
 });
 
 // Test Owner Mobile SMS / Alert button
