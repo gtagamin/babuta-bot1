@@ -2536,6 +2536,15 @@ app.post('/api/inbox/reply', async (req, res) => {
       if (session.channel === 'messenger') {
         await sendMessengerText(session.senderId, message);
         delivered = true;
+      } else if (session.channel === 'fb_comment') {
+        if (session.recipientPsid) {
+          await sendMessengerText(session.recipientPsid, message);
+          delivered = true;
+        } else {
+          const dmRes = await sendFbCommentPrivateReply(session.commentId || session.senderId, message);
+          if (dmRes?.recipientPsid) session.recipientPsid = dmRes.recipientPsid;
+          delivered = true;
+        }
       } else if (session.channel === 'instagram') {
         await sendInstagramMessage(session.senderId, message);
         delivered = true;
@@ -3505,81 +3514,126 @@ app.post('/api/insights/summarize-all', async (req, res) => {
 // FACEBOOK COMMENTS HUB (SYNC, PUBLIC REPLY, PRIVATE INBOX DM, HIDE, AI DRAFT)
 // ============================================================================
 
+async function syncFacebookCommentsInternal() {
+  const token = getEffectiveKey('fbPageToken', 'FB_PAGE_TOKEN');
+  if (!token) return { success: false, totalFound: 0, added: 0 };
+
+  const meRes = await axios.get(`https://graph.facebook.com/${GRAPH_API_VERSION}/me`, {
+    params: { fields: 'id,name', access_token: token },
+    timeout: 10000,
+  });
+  const pageId = meRes.data?.id || '';
+
+  const postsRes = await axios.get(`https://graph.facebook.com/${GRAPH_API_VERSION}/me/posts`, {
+    params: {
+      fields: 'id,message,full_picture,permalink_url,created_time,comments.limit(25){id,from,message,created_time,is_hidden,comments.limit(5){id,from,message,created_time}}',
+      limit: 20,
+      access_token: token,
+    },
+    timeout: 20000,
+  });
+
+  if (!Array.isArray(db.comments)) db.comments = [];
+  const existingMap = new Map(db.comments.map((c) => [c.id, c]));
+  let added = 0;
+  let totalFound = 0;
+
+  const posts = postsRes.data?.data || [];
+  for (const p of posts) {
+    const comments = p.comments?.data || [];
+    for (const c of comments) {
+      if (!c.id || !c.message) continue;
+      if (c.from?.id && pageId && c.from.id === pageId) continue;
+      totalFound++;
+
+      const repliesFromPage = (c.comments?.data || [])
+        .filter((r) => r.from?.id === pageId || !r.from?.id)
+        .map((r) => ({ text: r.message || '', by: 'page', at: r.created_time || new Date().toISOString() }));
+
+      if (existingMap.has(c.id)) {
+        const ex = existingMap.get(c.id);
+        if (!ex.postCaption && p.message) ex.postCaption = p.message;
+        if (!ex.postImage && p.full_picture) ex.postImage = p.full_picture;
+        if (!ex.postUrl && p.permalink_url) ex.postUrl = p.permalink_url;
+        if (c.is_hidden !== undefined) ex.hidden = Boolean(c.is_hidden);
+        continue;
+      }
+
+      db.comments.push({
+        id: c.id,
+        postId: p.id,
+        postCaption: p.message || '(Facebook Post)',
+        postImage: p.full_picture || '',
+        postUrl: p.permalink_url || `https://www.facebook.com/${p.id}`,
+        senderId: c.from?.id || c.id,
+        senderName: c.from?.name || 'Facebook User',
+        message: c.message,
+        createdAt: c.created_time || new Date().toISOString(),
+        isNegative: isNegativeOrAbusiveText(c.message),
+        hidden: Boolean(c.is_hidden),
+        autoReplied: repliesFromPage.length > 0,
+        publicReplies: repliesFromPage,
+        privateMessages: [],
+      });
+      added++;
+    }
+  }
+
+  db.comments.sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
+  if (db.comments.length > 300) db.comments = db.comments.slice(0, 300);
+  if (added > 0) saveData();
+  return { success: true, totalFound, added };
+}
+
+// Auto-sync Facebook Page comments silently every 60 seconds so new comments always appear automatically
+setInterval(() => {
+  syncFacebookCommentsInternal().catch(() => {});
+}, 60 * 1000);
+
 app.post('/api/comments/sync-fb', async (req, res) => {
   const token = getEffectiveKey('fbPageToken', 'FB_PAGE_TOKEN');
   if (!token) return res.status(400).json({ success: false, error: 'Facebook Page Access Token missing.' });
-
   try {
-    const meRes = await axios.get(`https://graph.facebook.com/${GRAPH_API_VERSION}/me`, {
-      params: { fields: 'id,name', access_token: token },
-      timeout: 10000,
-    });
-    const pageId = meRes.data?.id || '';
-
-    const postsRes = await axios.get(`https://graph.facebook.com/${GRAPH_API_VERSION}/me/posts`, {
-      params: {
-        fields: 'id,message,full_picture,permalink_url,created_time,comments.limit(25){id,from,message,created_time,is_hidden,comments.limit(5){id,from,message,created_time}}',
-        limit: 20,
-        access_token: token,
-      },
-      timeout: 20000,
-    });
-
-    if (!Array.isArray(db.comments)) db.comments = [];
-    const existingMap = new Map(db.comments.map((c) => [c.id, c]));
-    let added = 0;
-    let totalFound = 0;
-
-    const posts = postsRes.data?.data || [];
-    for (const p of posts) {
-      const comments = p.comments?.data || [];
-      for (const c of comments) {
-        if (!c.id || !c.message) continue;
-        // Skip our own page's top-level comments
-        if (c.from?.id && pageId && c.from.id === pageId) continue;
-        totalFound++;
-
-        const repliesFromPage = (c.comments?.data || [])
-          .filter((r) => r.from?.id === pageId || !r.from?.id)
-          .map((r) => ({ text: r.message || '', by: 'page', at: r.created_time || new Date().toISOString() }));
-
-        if (existingMap.has(c.id)) {
-          const ex = existingMap.get(c.id);
-          if (!ex.postCaption && p.message) ex.postCaption = p.message;
-          if (!ex.postImage && p.full_picture) ex.postImage = p.full_picture;
-          if (!ex.postUrl && p.permalink_url) ex.postUrl = p.permalink_url;
-          if (c.is_hidden !== undefined) ex.hidden = Boolean(c.is_hidden);
-          continue;
-        }
-
-        db.comments.push({
-          id: c.id,
-          postId: p.id,
-          postCaption: p.message || '(Facebook Post)',
-          postImage: p.full_picture || '',
-          postUrl: p.permalink_url || `https://www.facebook.com/${p.id}`,
-          senderId: c.from?.id || c.id,
-          senderName: c.from?.name || 'Facebook User',
-          message: c.message,
-          createdAt: c.created_time || new Date().toISOString(),
-          isNegative: isNegativeOrAbusiveText(c.message),
-          hidden: Boolean(c.is_hidden),
-          autoReplied: repliesFromPage.length > 0,
-          publicReplies: repliesFromPage,
-          privateMessages: [],
-        });
-        added++;
-      }
-    }
-
-    db.comments.sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
-    if (db.comments.length > 300) db.comments = db.comments.slice(0, 300);
-    saveData();
-    logActivity('comments', 'Synced Facebook Page Comments', `Found ${totalFound} comments (${added} new).`);
-    res.json({ success: true, totalFound, added });
+    const out = await syncFacebookCommentsInternal();
+    logActivity('comments', 'Synced Facebook Page Comments', `Found ${out.totalFound} comments (${out.added} new).`);
+    res.json(out);
   } catch (err) {
     res.status(400).json({ success: false, error: err.response?.data?.error?.message || err.message });
   }
+});
+
+// Open commenter directly inside our website's Live Inbox tab
+app.post('/api/comments/:id/open-inbox', (req, res) => {
+  const comment = (db.comments || []).find((c) => c.id === req.params.id);
+  if (!comment) return res.status(404).json({ success: false, error: 'Comment not found.' });
+
+  // 1. Check if we already have a Messenger session for this customer
+  const existing = Object.entries(db.sessions || {}).find(([k, s]) => {
+    if (!s) return false;
+    if (comment.recipientPsid && s.senderId === comment.recipientPsid) return true;
+    if (comment.senderId && s.senderId === comment.senderId) return true;
+    if (s.commentId === comment.id) return true;
+    if (comment.senderName && comment.senderName !== 'Facebook User' && comment.senderName !== 'Customer' && s.customerName && s.customerName.toLowerCase() === comment.senderName.toLowerCase()) {
+      return true;
+    }
+    return false;
+  });
+
+  if (existing) {
+    if (!existing[1].commentId) existing[1].commentId = comment.id;
+    saveData();
+    return res.json({ success: true, key: existing[0] });
+  }
+
+  // 2. Otherwise create a clean Live Inbox thread linked to this comment
+  const session = getOrCreateSession('fb_comment', comment.id, comment.senderName || 'Facebook User');
+  session.commentId = comment.id;
+  session.interestedProduct = matchProductForComment(comment.postId, comment.postCaption, comment.message)?.name || '';
+  if (!session.history || session.history.length === 0) {
+    appendSessionHistory(session, 'user', `💬 [পোস্ট কমেন্ট]: ${comment.message}`);
+  }
+  saveData();
+  res.json({ success: true, key: `fb_comment:${comment.id}` });
 });
 
 app.post('/api/comments/:id/reply', async (req, res) => {
