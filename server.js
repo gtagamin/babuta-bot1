@@ -2192,11 +2192,19 @@ function withTimeout(promise, ms) {
   return Promise.race([promise, new Promise((resolve) => setTimeout(() => resolve(null), ms))]);
 }
 
+// Botcake "dynamic block" (v2) format: Botcake sends these messages directly to the customer.
+function botcakeDynamic(text, images = []) {
+  const messages = [];
+  if (text) messages.push({ type: 'text', text: String(text).slice(0, 1900) });
+  for (const url of images.slice(0, 5)) messages.push({ type: 'image', url, buttons: [] });
+  return { version: 'v2', content: { messages, actions: [], quick_replies: [] } };
+}
+
 async function botcakeReplyHandler(req, res) {
   const fallback = 'ধন্যবাদ! 😊 একটু অপেক্ষা করুন, আমাদের একজন প্রতিনিধি এখনই উত্তর দিচ্ছেন।';
   const requiredKey = process.env.BOTCAKE_KEY || '';
   if (requiredKey && String(req.query.key || req.body?.key || '') !== requiredKey) {
-    return res.status(403).json({ reply: fallback, error: 'bad key' });
+    return res.status(403).json({ reply: fallback, error: 'bad key', ...botcakeDynamic(fallback) });
   }
 
   // Values may come in the URL (?psid=...&text=...) or in a JSON/form body.
@@ -2211,11 +2219,12 @@ async function botcakeReplyHandler(req, res) {
   const senderId = /^\d{5,25}$/.test(psid) ? psid : '';
 
   // Botcake's "Send" test button calls without real values; answer 200 so the editor can show the response.
-  if (!senderId) return res.json({ reply: 'TEST OK: ' + fallback, image: '', test: true });
+  if (!senderId) return res.json({ reply: 'TEST OK: ' + fallback, image: '', test: true, ...botcakeDynamic('TEST OK: ' + fallback) });
   if (botcakeRateLimited(senderId) || botcakeRateLimited('ip:' + (req.ip || ''))) {
-    return res.status(429).json({ reply: fallback, error: 'too many requests' });
+    return res.status(429).json({ reply: fallback, error: 'too many requests', ...botcakeDynamic(fallback) });
   }
-  if (!userText) return res.json({ reply: fallback, image: '' });
+  console.log('[Botcake] message from', senderId, ':', userText.slice(0, 60));
+  if (!userText) return res.json({ reply: fallback, image: '', ...botcakeDynamic(fallback) });
 
   const channel = 'messenger';
   try {
@@ -2237,7 +2246,7 @@ async function botcakeReplyHandler(req, res) {
     }
 
     if (!db.settings.aiReplyEnabled || session.aiPaused) {
-      return res.json({ reply: '', image: '', paused: true });
+      return res.json({ reply: '', image: '', paused: true, version: 'v2', content: { messages: [], actions: [], quick_replies: [] } });
     }
 
     // Botcake waits at most 30 seconds, so answer within 25.
@@ -2246,7 +2255,7 @@ async function botcakeReplyHandler(req, res) {
       25000
     );
     if (!aiResult || !aiResult.replyText) {
-      return res.json({ reply: fallback, image: '' });
+      return res.json({ reply: fallback, image: '', ...botcakeDynamic(fallback) });
     }
 
     const meta = await handleAiAction(aiResult, channel, senderId);
@@ -2270,10 +2279,11 @@ async function botcakeReplyHandler(req, res) {
       image: imageUrls[0] || '',
       image2: imageUrls[1] || '',
       image3: imageUrls[2] || '',
+      ...botcakeDynamic(aiResult.replyText, imageUrls),
     });
   } catch (err) {
     console.error('[Botcake Bridge Error]:', err.response?.data || err.message);
-    return res.json({ reply: fallback, image: '' });
+    return res.json({ reply: fallback, image: '', ...botcakeDynamic(fallback) });
   }
 }
 app.post('/botcake/reply', botcakeReplyHandler);
