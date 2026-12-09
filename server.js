@@ -3997,6 +3997,8 @@ function cleanMongoUri(raw, password) {
   const at = uri.search(/mongodb(\+srv)?:\/\//);
   if (at > 0) uri = uri.slice(at);
   if (password) {
+    const pw = String(password);
+    console.log('[DB] Password check: length ' + pw.length + ', fingerprint ' + crypto.createHash('sha256').update(pw.trim()).digest('hex').slice(0, 8) + (pw !== pw.trim() ? ' (had spaces around it, removed)' : ''));
     const enc = encodeURIComponent(String(password).trim());
     uri = uri.replace(/<db_password>|<password>|PASTE_PASSWORD_HERE/g, enc);
   }
