@@ -2220,10 +2220,13 @@ async function botcakeReplyHandler(req, res) {
   let userText = clean(text);
   let mediaUrl = /^https?:\/\//i.test(clean(mediaUrlRaw)) ? clean(mediaUrlRaw) : '';
   // Botcake puts a photo / voice / sticker link into "last text input" when the customer sends one.
+  // It can be a bare link or markdown like "[audio](https://cdn.fbsbx.com/...)" / "[image](...)".
+  const mdMedia = userText.match(/\[(audio|image|video|file|sticker)[^\]]*\]\((https?:\/\/[^)\s]+)\)/i);
   const urlOnly = userText.match(/^(https?:\/\/\S+)$/i);
-  if (urlOnly && !mediaUrl && /(fbcdn\.net|fbsbx\.com|cdn\.fbsbx|scontent|pancake|botcake)/i.test(urlOnly[1])) {
-    mediaUrl = urlOnly[1];
-    userText = '';
+  const linked = mdMedia ? mdMedia[2] : urlOnly ? urlOnly[1] : '';
+  if (linked && !mediaUrl && /(fbcdn\.net|fbsbx\.com|scontent|pancake|botcake)/i.test(linked)) {
+    mediaUrl = linked;
+    userText = userText.replace(mdMedia ? mdMedia[0] : linked, '').trim();
   }
   const senderId = /^\d{5,25}$/.test(psid) ? psid : '';
 
