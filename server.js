@@ -18,7 +18,14 @@ if (!fs.existsSync(UPLOADS_DIR)) {
   fs.mkdirSync(UPLOADS_DIR, { recursive: true });
 }
 
-app.use(express.json({ limit: '50mb' }));
+app.use(
+  express.json({
+    limit: '50mb',
+    verify: (req, res, buf) => {
+      if (req.originalUrl && req.originalUrl.startsWith('/webhook')) req.rawBody = buf;
+    },
+  })
+);
 app.use(express.urlencoded({ extended: true, limit: '50mb' }));
 app.use(express.static(path.join(__dirname, 'public')));
 
@@ -34,7 +41,7 @@ function getDefaultData() {
       commentReplyEnabled: true,
       autoSteadfast: false,
       verifyToken: process.env.VERIFY_TOKEN || 'babuta_secret_2026',
-      adminPassword: process.env.ADMIN_PASSWORD || 'babuta2026',
+      adminPassword: process.env.ADMIN_PASSWORD || '',
       geminiApiKey: process.env.GEMINI_API_KEY || '',
       groqApiKey: process.env.GROQ_API_KEY || '',
       fbPageToken: process.env.FB_PAGE_TOKEN || '',
@@ -59,8 +66,7 @@ function getDefaultData() {
       ownerMessengerPsid: process.env.OWNER_MESSENGER_PSID || '40104394845872748',
       vapiApiKey: process.env.VAPI_API_KEY || '',
       vapiPhoneNumberId: process.env.VAPI_PHONE_NUMBER_ID || '',
-      sendpulseClientId: process.env.SENDPULSE_CLIENT_ID || '',
-      sendpulseClientSecret: process.env.SENDPULSE_CLIENT_SECRET || '',
+      appSecret: process.env.APP_SECRET || '',
     },
     callLogs: [],
     notifications: [],
@@ -1135,14 +1141,12 @@ async function handleAiAction(aiResult, channel, senderId) {
       }
     }
   } else if (aiResult.action === 'cancel_order') {
-    const query = normalizeBdPhone(aiResult.cancelOrderPhoneOrId || '');
     const targetOrder = db.orders.find(
       (o) =>
         o.status !== 'Cancelled' &&
-        (o.senderId === senderId ||
-          (query && normalizeBdPhone(o.phone) === query) ||
-          (aiResult.cancelOrderPhoneOrId &&
-            o.id.toLowerCase() === String(aiResult.cancelOrderPhoneOrId).toLowerCase()))
+        // Only orders placed from this same chat can be cancelled by the customer
+        o.senderId === senderId &&
+        o.channel === channel
     );
     if (targetOrder) {
       targetOrder.status = 'Cancelled';
@@ -2082,7 +2086,26 @@ app.get('/webhook', (req, res) => {
   return res.sendStatus(403);
 });
 
+// Confirms a webhook POST really came from Meta (X-Hub-Signature-256 signed with the App Secret).
+function isValidMetaSignature(req) {
+  const appSecret = getEffectiveKey('appSecret', 'APP_SECRET');
+  if (!appSecret) {
+    console.warn('[Webhook] APP_SECRET is not set — signature check skipped. Set it in Render to block fake webhook calls.');
+    return true;
+  }
+  const header = String(req.headers['x-hub-signature-256'] || '');
+  if (!header.startsWith('sha256=') || !req.rawBody) return false;
+  const expected = 'sha256=' + crypto.createHmac('sha256', appSecret).update(req.rawBody).digest('hex');
+  const a = Buffer.from(header);
+  const b = Buffer.from(expected);
+  return a.length === b.length && crypto.timingSafeEqual(a, b);
+}
+
 app.post('/webhook', (req, res) => {
+  if (!isValidMetaSignature(req)) {
+    console.warn('[Webhook] Rejected POST with invalid/missing X-Hub-Signature-256.');
+    return res.sendStatus(403);
+  }
   const body = req.body;
   console.log('[Webhook POST]', body?.object, JSON.stringify(body || {}).slice(0, 350));
   // Acknowledge immediately to prevent Meta retries
@@ -2160,10 +2183,7 @@ async function runFollowUpCheck() {
       'আসসালামু আলাইকুম! আপনি একটু আগে BABUTA-র প্রোডাক্ট সম্পর্কে জানতে চেয়েছিলেন। সাইজ, কালার বা ডেলিভারি নিয়ে আর কোনো প্রশ্ন থাকলে জানাতে পারেন। অর্ডার কনফার্ম করতে শুধু নাম, ফোন নম্বর ও ঠিকানা দিলেই হবে — ডেলিভারি ম্যানের সামনে প্রোডাক্ট চেক করে তারপর টাকা পরিশোধ করতে পারবেন।';
 
     try {
-      if (session.sendpulseContactId && getEffectiveKey('sendpulseClientId', 'SENDPULSE_CLIENT_ID')) {
-        await sendSendPulseMessage(session.channel === 'instagram' ? 'instagram' : 'messenger', session.sendpulseContactId, message);
-        delivered = true;
-      } else if (session.channel === 'messenger') {
+      if (session.channel === 'messenger') {
         await sendMessengerText(session.senderId, followUpMsg);
       } else if (session.channel === 'instagram') {
         await sendInstagramMessage(session.senderId, followUpMsg);
@@ -2203,8 +2223,14 @@ setInterval(runFollowUpCheck, 60 * 1000);
 // ADMIN AUTHENTICATION (PASSWORD / PIN LOCK FOR RENDER.COM SECURITY)
 // ============================================================================
 
+const PUBLIC_DEFAULT_PASSWORDS = new Set(['babuta2026']);
+
 function getAdminPassword() {
-  return (db.settings.adminPassword || process.env.ADMIN_PASSWORD || 'babuta2026').trim();
+  const env = String(process.env.ADMIN_PASSWORD || '').trim();
+  const saved = String(db.settings.adminPassword || '').trim();
+  const pw = saved && !PUBLIC_DEFAULT_PASSWORDS.has(saved) ? saved : env;
+  // The old default password is public on GitHub, so it is never accepted.
+  return pw && !PUBLIC_DEFAULT_PASSWORDS.has(pw) ? pw : '';
 }
 
 function makeAdminToken(password) {
@@ -2212,12 +2238,15 @@ function makeAdminToken(password) {
 }
 
 function isValidAdminToken(token) {
-  if (!token) return false;
+  if (!token || !getAdminPassword()) return false;
   return token === makeAdminToken(getAdminPassword());
 }
 
 app.post('/api/auth/login', (req, res) => {
   const { password } = req.body || {};
+  if (!getAdminPassword()) {
+    return res.status(503).json({ success: false, error: 'ADMIN_PASSWORD সেট করা নেই। Render > Environment-এ একটা শক্ত পাসওয়ার্ড দিন।' });
+  }
   if (String(password || '').trim() === getAdminPassword()) {
     return res.json({ success: true, token: makeAdminToken(getAdminPassword()) });
   }
@@ -2558,10 +2587,7 @@ app.post('/api/inbox/reply', async (req, res) => {
 
   try {
     if (session.senderId && !String(session.senderId).startsWith('dashboard-') && !String(session.senderId).startsWith('live-test')) {
-      if (session.sendpulseContactId && getEffectiveKey('sendpulseClientId', 'SENDPULSE_CLIENT_ID')) {
-        await sendSendPulseMessage(session.channel === 'instagram' ? 'instagram' : 'messenger', session.sendpulseContactId, message);
-        delivered = true;
-      } else if (session.channel === 'messenger') {
+      if (session.channel === 'messenger') {
         await sendMessengerText(session.senderId, message);
         delivered = true;
       } else if (session.channel === 'fb_comment') {
@@ -2737,8 +2763,7 @@ app.post('/api/settings', (req, res) => {
     'ownerMessengerPsid',
     'vapiApiKey',
     'vapiPhoneNumberId',
-    'sendpulseClientId',
-    'sendpulseClientSecret',
+    'appSecret',
   ];
 
   for (const key of allowedKeys) {
@@ -3865,170 +3890,6 @@ app.post('/api/test-owner-alert', async (req, res) => {
     body: 'আপনার মোবাইল অ্যালার্ট সিস্টেম ১০০% চালু আছে! নেগেটিভ কমেন্ট, বাজে মেসেজ বা নতুন অর্ডার এলেই অ্যালার্ট পাবেন।',
   });
   res.json({ success: true, ...result });
-});
-
-// ============================================================================
-// SENDPULSE FREE BRIDGE (PUBLIC MESSENGER & INSTAGRAM WITHOUT META VERIFICATION)
-// ============================================================================
-
-let __spTokenCache = { token: '', expiresAt: 0 };
-
-async function getSendPulseToken() {
-  const clientId = getEffectiveKey('sendpulseClientId', 'SENDPULSE_CLIENT_ID');
-  const clientSecret = getEffectiveKey('sendpulseClientSecret', 'SENDPULSE_CLIENT_SECRET');
-  if (!clientId || !clientSecret) throw new Error('SendPulse Client ID / Secret not configured');
-
-  if (__spTokenCache.token && Date.now() < __spTokenCache.expiresAt) {
-    return __spTokenCache.token;
-  }
-
-  const res = await axios.post(
-    'https://api.sendpulse.com/oauth/access_token',
-    { grant_type: 'client_credentials', client_id: clientId, client_secret: clientSecret },
-    { timeout: 12000 }
-  );
-  const tok = res.data?.access_token;
-  if (!tok) throw new Error('Failed to obtain SendPulse OAuth token');
-  __spTokenCache = { token: tok, expiresAt: Date.now() + 50 * 60 * 1000 };
-  return tok;
-}
-
-async function sendSendPulseMessage(service, contactId, text, imageUrl = null) {
-  const token = await getSendPulseToken();
-  const svc = /insta/i.test(service) ? 'instagram' : 'messenger';
-  const url = `https://api.sendpulse.com/${svc}/contacts/send`;
-  const headers = { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' };
-
-  if (text) {
-    await axios.post(
-      url,
-      {
-        contact_id: String(contactId),
-        message: { type: 'text', text: String(text).slice(0, 1990) },
-      },
-      { headers, timeout: 15000 }
-    );
-  }
-  if (imageUrl && /^https?:\/\//i.test(imageUrl)) {
-    await axios.post(
-      url,
-      {
-        contact_id: String(contactId),
-        message: {
-          attachment: { type: 'image', payload: { url: imageUrl } },
-        },
-      },
-      { headers, timeout: 15000 }
-    ).catch((e) => console.warn('[SendPulse Image Error]:', e.response?.data || e.message));
-  }
-}
-
-app.post('/sendpulse-webhook', (req, res) => {
-  res.status(200).json({ status: 'ok' });
-
-  const events = Array.isArray(req.body) ? req.body : req.body ? [req.body] : [];
-  console.log('[SendPulse Webhook]', JSON.stringify(events).slice(0, 400));
-
-  setImmediate(async () => {
-    for (const ev of events) {
-      try {
-        const title = String(ev.title || ev.event || '').toLowerCase();
-        if (title && !title.includes('incoming_message') && !title.includes('message')) continue;
-
-        const service = /insta/i.test(ev.service || '') ? 'instagram' : 'messenger';
-        const contact = ev.contact || {};
-        const contactId = String(contact.id || ev.contact_id || '');
-        if (!contactId) continue;
-
-        const customerName = contact.name || contact.username || `Customer ${contactId.slice(-4)}`;
-        const info = ev.info || {};
-        const msgObj = info.message?.channel_data?.message || info.message || {};
-        const text =
-          (typeof ev.info === 'string' ? ev.info : '') ||
-          msgObj.text ||
-          ev.text ||
-          info.text ||
-          '';
-
-        const attachments = msgObj.attachments || [];
-        const imgAtt = attachments.find((a) => a.type === 'image' && a.payload?.url);
-        const audioAtt = attachments.find((a) => a.type === 'audio' && a.payload?.url);
-
-        if (!text && !imgAtt && !audioAtt) continue;
-
-        const senderId = String(contact.external_id || contactId);
-        const session = getOrCreateSession(service, senderId, customerName);
-        session.sendpulseContactId = contactId;
-        if (customerName && !session.customerName) session.customerName = customerName;
-        if (session.tag === 'new') session.tag = 'processing';
-        const msgAge = detectBabyAgeGroup(text);
-        if (msgAge) session.babyAgeGroup = msgAge;
-        session.followUpSent = false;
-
-        appendSessionHistory(session, 'user', text || (audioAtt ? '🎤 [Voice Message]' : '📷 [Image Sent]'), {
-          imageUrl: imgAtt?.payload?.url || null,
-          audioUrl: audioAtt?.payload?.url || null,
-        });
-        addChatLog({
-          channel: service,
-          senderId,
-          senderName: customerName,
-          direction: 'in',
-          message: text || (audioAtt ? '🎤 [Voice Message]' : '📷 [Image Sent]'),
-          imageUrl: imgAtt?.payload?.url || null,
-          meta: { via: 'sendpulse', contactId },
-        });
-
-        if (isNegativeOrAbusiveText(text)) {
-          sendOwnerMobileAlert({
-            category: 'negative_chat',
-            title: `🚨 ইনবক্সে নেগেটিভ/বাজে মেসেজ (${customerName})`,
-            body: `কাস্টমার লিখেছে: "${String(text).slice(0, 180)}"`,
-          }).catch(() => {});
-        }
-
-        if (!db.settings.aiReplyEnabled || session.aiPaused) {
-          saveData();
-          continue;
-        }
-
-        let imagePart = null;
-        let audioPart = null;
-        if (imgAtt?.payload?.url) imagePart = await downloadImageAsInlinePart(imgAtt.payload.url).catch(() => null);
-        if (audioAtt?.payload?.url) audioPart = await downloadAudioAsInlinePart(audioAtt.payload.url).catch(() => null);
-
-        const aiResult = await generateAiSalesReply({
-          channel: service,
-          senderId,
-          userText: text,
-          imagePart,
-          audioPart,
-        });
-
-        const meta = await handleAiAction(aiResult, service, senderId);
-        const imageUrls = getProductImagesToSend(aiResult.sendProductImages, aiResult.requestedColor || '');
-
-        await sendSendPulseMessage(service, contactId, aiResult.replyText, imageUrls[0] || null);
-        for (const extraImg of imageUrls.slice(1, 3)) {
-          await sendSendPulseMessage(service, contactId, null, extraImg);
-        }
-
-        appendSessionHistory(session, 'model', aiResult.replyText, { imageUrl: imageUrls[0] || null });
-        addChatLog({
-          channel: service,
-          senderId,
-          senderName: customerName,
-          direction: 'out',
-          message: aiResult.replyText,
-          imageUrl: imageUrls[0] || null,
-          meta: { ...meta, via: 'sendpulse', contactId },
-        });
-        saveData();
-      } catch (err) {
-        console.error('[SendPulse Webhook Handler Error]:', err.response?.data || err.message);
-      }
-    }
-  });
 });
 
 // Public Legal Pages required for Meta App Live Mode (Privacy Policy, Terms, Data Deletion)
