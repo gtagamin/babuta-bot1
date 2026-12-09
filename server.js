@@ -4160,6 +4160,16 @@ async function start() {
 
   app.listen(PORT, () => {
     console.log(`BABUTA AI Pro server running on http://localhost:${PORT}`);
+    try {
+      for (const p of db.products || []) {
+        const imgs = [
+          ...(Array.isArray(p.colorVariants) ? p.colorVariants.flatMap((v) => (v.images && v.images.length ? v.images : v.imageUrl ? [v.imageUrl] : [])) : []),
+          ...(Array.isArray(p.images) ? p.images : []),
+          ...(p.imageUrl ? [p.imageUrl] : []),
+        ];
+        console.log('[Products]', p.id, '|', p.name, '| photos:', imgs.length, imgs.slice(0, 2).map((u) => String(u).slice(0, 40)).join(' , '));
+      }
+    } catch (_) {}
   });
 
   // Render's free plan puts the server to sleep after 15 idle minutes, and a sleeping
