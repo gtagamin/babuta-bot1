@@ -6,6 +6,7 @@ const path = require('path');
 const crypto = require('crypto');
 const { GoogleGenAI } = require('@google/genai');
 const { MsEdgeTTS, OUTPUT_FORMAT } = require('msedge-tts');
+const persist = require('./persist');
 
 const app = express();
 const PORT = process.env.PORT || 3000;
@@ -28,6 +29,20 @@ app.use(
 );
 app.use(express.urlencoded({ extended: true, limit: '50mb' }));
 app.use(express.static(path.join(__dirname, 'public')));
+
+// Uploaded media that is not on this server's disk (lost on a Render restart) is served from MongoDB.
+app.get('/uploads/:name', async (req, res, next) => {
+  const name = path.basename(req.params.name);
+  try {
+    const media = await persist.readUpload(name);
+    if (!media) return next();
+    fs.writeFileSync(path.join(UPLOADS_DIR, name), media.buffer); // cache on disk
+    res.type(media.mime || 'application/octet-stream').send(media.buffer);
+  } catch (err) {
+    console.error('[Uploads] Read failed:', err.message);
+    next();
+  }
+});
 
 // ============================================================================
 // DEFAULT DATABASE & PERSISTENCE
@@ -185,6 +200,7 @@ function saveData() {
   } catch (err) {
     console.error('[DB] Error saving data.json:', err.message);
   }
+  persist.scheduleFlush();
 }
 
 function ensureTodayUsage() {
@@ -771,6 +787,41 @@ function parseJsonSafely(text) {
   }
 }
 
+function instantResult(replyText) {
+  return {
+    replyText,
+    sendProductImages: [],
+    matchedProductId: null,
+    customerAskedPrice: false,
+    action: 'none',
+    orderData: null,
+    engine: 'instant_zero_quota',
+  };
+}
+
+// Finds products whose name/category words appear in the customer's message.
+function matchProductsByText(lowerText) {
+  return db.products.filter((p) => {
+    const words = `${p.name || ''} ${p.category || ''}`
+      .toLowerCase()
+      .split(/[\s,&/()-]+/)
+      .filter((w) => w.length > 2 && !['babuta', 'set', 'piece', 'the', 'and', 'baby'].includes(w));
+    return words.some((w) => lowerText.includes(w));
+  });
+}
+
+// Owner training rules: triggers like "ডেলিভারি কতদিনে পাবো? / Delivery koto din lagbe?"
+function matchTrainingRule(lowerText) {
+  const clean = (t) => String(t).toLowerCase().replace(/[?!.।,]/g, ' ').replace(/\s+/g, ' ').trim();
+  const msg = clean(lowerText);
+  for (const rule of db.trainingRules || []) {
+    if (rule.active === false || !rule.reply) continue;
+    const variants = String(rule.trigger || '').split('/').map(clean).filter((v) => v.length >= 4);
+    if (variants.some((v) => msg === v || (msg.length >= 6 && v.includes(msg)) || msg.includes(v))) return rule;
+  }
+  return null;
+}
+
 function tryInstantReply(userText, hasMedia = false) {
   if (hasMedia || !userText) return null;
   const raw = String(userText).trim();
@@ -810,6 +861,10 @@ function tryInstantReply(userText, hasMedia = false) {
   }
 
   // 2. Delivery Charge Only Question
+  // 2a. Owner training rules — exact question match answers without AI
+  const ruleHit = matchTrainingRule(lower);
+  if (ruleHit) return instantResult(ruleHit.reply);
+
   if (/(delivery\s*charge|ডেলিভারি\s*চার্জ|ডেলিভারি\s*কত|delivery\s*koto)/i.test(lower)) {
     return {
       replyText:
@@ -827,16 +882,30 @@ function tryInstantReply(userText, hasMedia = false) {
     };
   }
 
+  // 2c. Thanks / ok / acknowledgements
+  if (/^(ok+|okay|oke|thanks?|thank\s*you|tnx|thx|ধন্যবাদ|আচ্ছা|ঠিক\s*আছে|জি|জ্বি|হুম+|👍|❤️|🥰|😊)[!.?\s]*$/i.test(raw)) {
+    return instantResult('আপনাকেও ধন্যবাদ ❤️ আর কিছু জানার থাকলে বলবেন, অর্ডার করতে চাইলে নাম, ফোন নম্বর ও ঠিকানা দিলেই হবে ✨');
+  }
+
+  // 2d. Advance payment / cash on delivery
+  if (/(অ্যাডভান্স|এডভান্স|advance|ক্যাশ\s*অন|cash\s*on|cod\b|আগে\s*টাকা|bkash|বিকাশ)/i.test(lower)) {
+    return instantResult(
+      'জি না, কোনো অ্যাডভান্স লাগবে না ❤️ ১০০% ওপেন-বক্স ক্যাশ অন ডেলিভারি — ডেলিভারি ম্যানের সামনে প্রোডাক্ট চেক করে তারপর টাকা দেবেন ✅'
+    );
+  }
+
+  // 2e. Delivery time
+  if (/(কত\s*দিন|কতদিন|কবে\s*পাব|koto\s*din|kobe\s*pabo|delivery\s*time)/i.test(lower)) {
+    return instantResult(
+      `ঢাকার ভিতরে ২৪–৪৮ ঘণ্টা আর ঢাকার বাইরে ২–৩ দিনের মধ্যে হোম ডেলিভারি পেয়ে যাবেন 🚚\nডেলিভারি চার্জ: ঢাকায় ${dhakaFee} টাকা, ঢাকার বাইরে ${outsideFee} টাকা।`
+    );
+  }
+
   // 3. Simple Price or Photo Request (no bargaining)
   const asksPhoto = /(ছবি|পিক|ফটো|pic|photo|image|color|কালার)/i.test(lower);
   const asksPrice = /(দাম|কত|টাকা|price|dam|koto|pp|details|বিস্তারিত)/i.test(lower);
   if (asksPhoto || asksPrice) {
-    let matched = db.products.filter((p) => {
-      const n = p.name.toLowerCase();
-      if (/(blanket|wrap|sherpa|ব্ল্যাঙ্কেট|শেরপা|র‍্যাপ)/i.test(lower) && n.includes('wrap')) return true;
-      if (/(bathrobe|cap|বাথরোব|ক্যাপ)/i.test(lower) && n.includes('bathrobe')) return true;
-      return false;
-    });
+    let matched = matchProductsByText(lower);
     if (matched.length === 0) matched = db.products;
 
     const detailsBlock = matched
@@ -2489,7 +2558,11 @@ app.post('/api/upload-image', (req, res) => {
   const ext = match[2].toLowerCase().replace('jpeg', 'jpg').replace('quicktime', 'mov').replace(/[^a-z0-9]/g, '') || (mediaKind === 'video' ? 'mp4' : 'jpg');
   const safeName = `${mediaKind === 'video' ? 'ad' : 'prod'}-${Date.now()}-${crypto.randomInt(1000, 9999)}.${ext}`;
   const outPath = path.join(UPLOADS_DIR, safeName);
-  fs.writeFileSync(outPath, Buffer.from(match[3], 'base64'));
+  const buffer = Buffer.from(match[3], 'base64');
+  fs.writeFileSync(outPath, buffer);
+  persist
+    .saveUpload(safeName, buffer, `${mediaKind}/${match[2].toLowerCase()}`)
+    .catch((err) => console.error('[Uploads] MongoDB save failed:', err.message));
 
   res.json({ success: true, url: `/uploads/${safeName}`, mediaKind, filename });
 });
@@ -3910,6 +3983,41 @@ app.get('*', (req, res) => {
   res.sendFile(path.join(__dirname, 'public', 'index.html'));
 });
 
-app.listen(PORT, () => {
-  console.log(`BABUTA AI Pro server running on http://localhost:${PORT}`);
-});
+async function start() {
+  persist.init(() => db);
+  if (process.env.MONGODB_URI) {
+    try {
+      await persist.connect(process.env.MONGODB_URI);
+      const saved = await persist.load();
+      if (saved) {
+        // Re-run the normal loader so missing fields get their defaults.
+        fs.writeFileSync(DATA_FILE, JSON.stringify(saved, null, 2), 'utf8');
+        db = loadData();
+      } else {
+        console.log('[DB] MongoDB is empty — copying current data into it.');
+      }
+      await persist.flush();
+    } catch (err) {
+      console.error('[DB] Could not connect to MongoDB, using data.json only:', err.message);
+    }
+  } else {
+    console.warn('[DB] MONGODB_URI is not set — data lives in data.json and is lost when Render restarts.');
+  }
+
+  app.listen(PORT, () => {
+    console.log(`BABUTA AI Pro server running on http://localhost:${PORT}`);
+  });
+}
+
+async function shutdown(signal) {
+  console.log(`[Server] ${signal} received, saving data...`);
+  try {
+    await persist.close();
+  } finally {
+    process.exit(0);
+  }
+}
+process.on('SIGTERM', () => shutdown('SIGTERM'));
+process.on('SIGINT', () => shutdown('SIGINT'));
+
+start();
