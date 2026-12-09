@@ -2217,8 +2217,14 @@ async function botcakeReplyHandler(req, res) {
 
   // Botcake leaves unknown variables as "{{...}}" — treat them as empty.
   const clean = (v) => (/^\{\{.*\}\}$/.test(v) ? '' : v);
-  const userText = clean(text);
-  const mediaUrl = /^https?:\/\//i.test(clean(mediaUrlRaw)) ? clean(mediaUrlRaw) : '';
+  let userText = clean(text);
+  let mediaUrl = /^https?:\/\//i.test(clean(mediaUrlRaw)) ? clean(mediaUrlRaw) : '';
+  // Botcake puts a photo / voice / sticker link into "last text input" when the customer sends one.
+  const urlOnly = userText.match(/^(https?:\/\/\S+)$/i);
+  if (urlOnly && !mediaUrl && /(fbcdn\.net|fbsbx\.com|cdn\.fbsbx|scontent|pancake|botcake)/i.test(urlOnly[1])) {
+    mediaUrl = urlOnly[1];
+    userText = '';
+  }
   const senderId = /^\d{5,25}$/.test(psid) ? psid : '';
 
   // Botcake's "Send" test button calls without real values; answer 200 so the editor can show the response.
