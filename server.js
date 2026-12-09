@@ -4149,6 +4149,16 @@ async function start() {
   app.listen(PORT, () => {
     console.log(`BABUTA AI Pro server running on http://localhost:${PORT}`);
   });
+
+  // Render's free plan puts the server to sleep after 15 idle minutes, and a sleeping
+  // server misses Messenger messages. Ping our own public URL every 10 minutes.
+  const publicUrl = (process.env.RENDER_EXTERNAL_URL || '').replace(/\/+$/, '');
+  if (publicUrl) {
+    setInterval(() => {
+      axios.get(`${publicUrl}/health`, { timeout: 20000 }).catch(() => {});
+    }, 10 * 60 * 1000);
+    console.log('[KeepAlive] Pinging', publicUrl + '/health', 'every 10 minutes.');
+  }
 }
 
 async function shutdown(signal) {
