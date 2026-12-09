@@ -2212,10 +2212,13 @@ async function botcakeReplyHandler(req, res) {
   const psid = String(body.psid || body.user_id || body.id || '').trim();
   const text = String(body.text || body.message || '').trim().slice(0, 2000);
   const name = String(body.name || body.full_name || '').trim().slice(0, 80);
+  // Optional customer photo / voice note link (Botcake User Input saves it to a field).
+  const mediaUrlRaw = String(body.media || body.image_url || body.file || body.attachment || '').trim();
 
   // Botcake leaves unknown variables as "{{...}}" — treat them as empty.
   const clean = (v) => (/^\{\{.*\}\}$/.test(v) ? '' : v);
   const userText = clean(text);
+  const mediaUrl = /^https?:\/\//i.test(clean(mediaUrlRaw)) ? clean(mediaUrlRaw) : '';
   const senderId = /^\d{5,25}$/.test(psid) ? psid : '';
 
   // Botcake's "Send" test button calls without real values; answer 200 so the editor can show the response.
@@ -2223,8 +2226,8 @@ async function botcakeReplyHandler(req, res) {
   if (botcakeRateLimited(senderId) || botcakeRateLimited('ip:' + (req.ip || ''))) {
     return res.status(429).json({ reply: fallback, error: 'too many requests', ...botcakeDynamic(fallback) });
   }
-  console.log('[Botcake] message from', senderId, ':', userText.slice(0, 60));
-  if (!userText) return res.json({ reply: fallback, image: '', ...botcakeDynamic(fallback) });
+  console.log('[Botcake] message from', senderId, ':', userText.slice(0, 60), mediaUrl ? '(+media)' : '');
+  if (!userText && !mediaUrl) return res.json({ reply: fallback, image: '', ...botcakeDynamic(fallback) });
 
   const channel = 'messenger';
   try {
@@ -2235,7 +2238,7 @@ async function botcakeReplyHandler(req, res) {
     const msgAge = detectBabyAgeGroup(userText);
     if (msgAge) session.babyAgeGroup = msgAge;
     session.followUpSent = false;
-    appendSessionHistory(session, 'user', userText);
+    appendSessionHistory(session, 'user', userText || (mediaUrl ? '📎 [Photo / Voice]' : ''), { imageUrl: mediaUrl || null });
 
     if (isNegativeOrAbusiveText(userText)) {
       sendOwnerMobileAlert({
@@ -2249,9 +2252,34 @@ async function botcakeReplyHandler(req, res) {
       return res.json({ reply: '', image: '', paused: true, version: 'v2', content: { messages: [], actions: [], quick_replies: [] } });
     }
 
+    // Customer photo / voice note: download it so Gemini can see / hear it.
+    let imagePart = null;
+    let audioPart = null;
+    if (mediaUrl) {
+      try {
+        const part = await withTimeout(downloadMediaAsInlinePart(mediaUrl, 'application/octet-stream'), 12000);
+        if (part) {
+          let mime = part.inlineData.mimeType || '';
+          if (mime === 'application/octet-stream') {
+            const ext = (mediaUrl.split('?')[0].split('.').pop() || '').toLowerCase();
+            mime = /^(jpe?g|png|webp|gif)$/.test(ext) ? 'image/jpeg' : /^(mp3|m4a|aac|ogg|wav|mp4|opus)$/.test(ext) ? 'audio/mp4' : mime;
+            part.inlineData.mimeType = mime;
+          }
+          if (/^image\//.test(mime)) imagePart = part;
+          else if (/^(audio|video)\//.test(mime)) {
+            if (mime.startsWith('video/')) part.inlineData.mimeType = 'audio/mp4';
+            audioPart = part;
+          }
+        }
+        console.log('[Botcake] media received:', imagePart ? 'image' : audioPart ? 'voice' : 'unknown type');
+      } catch (mErr) {
+        console.error('[Botcake] could not download media:', mErr.message);
+      }
+    }
+
     // Botcake waits at most 30 seconds, so answer within 25.
     const aiResult = await withTimeout(
-      generateAiSalesReply({ channel, senderId, userText, imagePart: null, audioPart: null }),
+      generateAiSalesReply({ channel, senderId, userText, imagePart, audioPart }),
       25000
     );
     if (!aiResult || !aiResult.replyText) {
