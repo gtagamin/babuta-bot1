@@ -2217,7 +2217,19 @@ async function botcakeReplyHandler(req, res) {
 
   // Botcake leaves unknown variables as "{{...}}" — treat them as empty.
   const clean = (v) => (/^\{\{.*\}\}$/.test(v) ? '' : v);
-  let userText = clean(text);
+  // Botcake does not URL-encode the message, so a Facebook link with "&" in it gets split
+  // across query parameters. Rebuild "text" from the raw URL: everything between "text=" and "&name=".
+  let rawText = text;
+  try {
+    const rawQ = String(req.originalUrl || '').split('?').slice(1).join('?');
+    const m = rawQ.match(/(?:^|&)text=([\s\S]*?)(?:&name=[\s\S]*)?$/);
+    if (m && /https?%3A|https?:/i.test(m[1])) {
+      let decoded = m[1];
+      try { decoded = decodeURIComponent(m[1].replace(/\+/g, '%20')); } catch (_) {}
+      if (decoded.length > rawText.length) rawText = decoded.trim().slice(0, 4000);
+    }
+  } catch (_) {}
+  let userText = clean(rawText);
   let mediaUrl = /^https?:\/\//i.test(clean(mediaUrlRaw)) ? clean(mediaUrlRaw) : '';
   // Botcake puts a photo / voice / sticker link into "last text input" when the customer sends one.
   // It can be a bare link or markdown like "[audio](https://cdn.fbsbx.com/...)" / "[image](...)".
