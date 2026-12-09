@@ -2210,7 +2210,8 @@ async function botcakeReplyHandler(req, res) {
   const userText = clean(text);
   const senderId = /^\d{5,25}$/.test(psid) ? psid : '';
 
-  if (!senderId) return res.status(400).json({ reply: fallback, error: 'missing psid' });
+  // Botcake's "Send" test button calls without real values; answer 200 so the editor can show the response.
+  if (!senderId) return res.json({ reply: 'TEST OK: ' + fallback, image: '', test: true });
   if (botcakeRateLimited(senderId) || botcakeRateLimited('ip:' + (req.ip || ''))) {
     return res.status(429).json({ reply: fallback, error: 'too many requests' });
   }
