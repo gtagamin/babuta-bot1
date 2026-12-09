@@ -2199,7 +2199,8 @@ async function botcakeReplyHandler(req, res) {
     return res.status(403).json({ reply: fallback, error: 'bad key' });
   }
 
-  const body = req.body || {};
+  // Values may come in the URL (?psid=...&text=...) or in a JSON/form body.
+  const body = { ...(req.query || {}), ...(req.body && typeof req.body === 'object' ? req.body : {}) };
   const psid = String(body.psid || body.user_id || body.id || '').trim();
   const text = String(body.text || body.message || '').trim().slice(0, 2000);
   const name = String(body.name || body.full_name || '').trim().slice(0, 80);
