@@ -3986,7 +3986,13 @@ app.get('*', (req, res) => {
 // Accepts a pasted Atlas string even with stray spaces, quotes or a "MONGODB_URI=" prefix,
 // and fills the password from MONGODB_PASSWORD when the string still has a placeholder.
 function cleanMongoUri(raw, password) {
-  if (!raw) return '';
+  // Default Atlas cluster for this bot; only the password is secret.
+  const fallback = 'mongodb+srv://' + (process.env.MONGODB_USER || 'gtagaming720_db_user') + ':PASTE_PASSWORD_HERE@' +
+    (process.env.MONGODB_HOST || 'cluster0.aej7pbb.mongodb.net') + '/?retryWrites=true&w=majority&appName=Cluster0';
+  if (!raw || !/mongodb(\+srv)?:\/\//.test(String(raw))) {
+    if (!password) { if (raw) console.warn('[DB] MONGODB_URI is not a connection string and MONGODB_PASSWORD is not set.'); return ''; }
+    raw = fallback;
+  }
   let uri = String(raw).trim().replace(/^MONGODB_URI\s*=\s*/i, '').replace(/^["']|["']$/g, '').trim();
   const at = uri.search(/mongodb(\+srv)?:\/\//);
   if (at > 0) uri = uri.slice(at);
