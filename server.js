@@ -2170,6 +2170,117 @@ function isValidMetaSignature(req) {
   return a.length === b.length && crypto.timingSafeEqual(a, b);
 }
 
+// ============================================================================
+// BOTCAKE BRIDGE (free): Botcake's "Default reply" flow calls this with the
+// customer's last message, Gemini writes the answer, Botcake sends it.
+// Botcake JSON API step: POST {BASE}/botcake/reply  body:
+//   {"psid":"{{PSID}}","name":"{{Full name}}","text":"{{Last text input}}"}
+// Map response field "reply" to a custom field, then send that field as text.
+// Optional: set BOTCAKE_KEY in Render and add ?key=... to the URL.
+// ============================================================================
+const botcakeHits = new Map();
+function botcakeRateLimited(key) {
+  const now = Date.now();
+  const list = (botcakeHits.get(key) || []).filter((t) => now - t < 60000);
+  list.push(now);
+  botcakeHits.set(key, list);
+  if (botcakeHits.size > 5000) botcakeHits.clear();
+  return list.length > 20;
+}
+
+function withTimeout(promise, ms) {
+  return Promise.race([promise, new Promise((resolve) => setTimeout(() => resolve(null), ms))]);
+}
+
+async function botcakeReplyHandler(req, res) {
+  const fallback = 'ধন্যবাদ! 😊 একটু অপেক্ষা করুন, আমাদের একজন প্রতিনিধি এখনই উত্তর দিচ্ছেন।';
+  const requiredKey = process.env.BOTCAKE_KEY || '';
+  if (requiredKey && String(req.query.key || req.body?.key || '') !== requiredKey) {
+    return res.status(403).json({ reply: fallback, error: 'bad key' });
+  }
+
+  const body = req.body || {};
+  const psid = String(body.psid || body.user_id || body.id || '').trim();
+  const text = String(body.text || body.message || '').trim().slice(0, 2000);
+  const name = String(body.name || body.full_name || '').trim().slice(0, 80);
+
+  // Botcake leaves unknown variables as "{{...}}" — treat them as empty.
+  const clean = (v) => (/^\{\{.*\}\}$/.test(v) ? '' : v);
+  const userText = clean(text);
+  const senderId = /^\d{5,25}$/.test(psid) ? psid : '';
+
+  if (!senderId) return res.status(400).json({ reply: fallback, error: 'missing psid' });
+  if (botcakeRateLimited(senderId) || botcakeRateLimited('ip:' + (req.ip || ''))) {
+    return res.status(429).json({ reply: fallback, error: 'too many requests' });
+  }
+  if (!userText) return res.json({ reply: fallback, image: '' });
+
+  const channel = 'messenger';
+  try {
+    addChatLog({ channel, senderId, senderName: clean(name) || undefined, direction: 'in', message: userText });
+    const session = getOrCreateSession(channel, senderId);
+    if (clean(name) && !session.customerName) session.customerName = clean(name);
+    if (session.tag === 'new') session.tag = 'processing';
+    const msgAge = detectBabyAgeGroup(userText);
+    if (msgAge) session.babyAgeGroup = msgAge;
+    session.followUpSent = false;
+    appendSessionHistory(session, 'user', userText);
+
+    if (isNegativeOrAbusiveText(userText)) {
+      sendOwnerMobileAlert({
+        category: 'negative_chat',
+        title: `🚨 ইনবক্সে নেগেটিভ/বাজে মেসেজ (${session.customerName || senderId})`,
+        body: `কাস্টমার লিখেছে: "${userText.slice(0, 180)}"`,
+      }).catch(() => {});
+    }
+
+    if (!db.settings.aiReplyEnabled || session.aiPaused) {
+      return res.json({ reply: '', image: '', paused: true });
+    }
+
+    // Botcake waits at most 30 seconds, so answer within 25.
+    const aiResult = await withTimeout(
+      generateAiSalesReply({ channel, senderId, userText, imagePart: null, audioPart: null }),
+      25000
+    );
+    if (!aiResult || !aiResult.replyText) {
+      return res.json({ reply: fallback, image: '' });
+    }
+
+    const meta = await handleAiAction(aiResult, channel, senderId);
+    const imageUrls = getProductImagesToSend(aiResult.sendProductImages, aiResult.requestedColor || '')
+      .map((u) => (typeof resolvePublicImageUrl === 'function' ? resolvePublicImageUrl(u) : u))
+      .filter((u) => /^https?:\/\//i.test(u || ''));
+
+    appendSessionHistory(session, 'model', aiResult.replyText, { imageUrl: imageUrls[0] || null });
+    addChatLog({
+      channel,
+      senderId,
+      direction: 'out',
+      message: aiResult.replyText,
+      imageUrl: imageUrls[0] || null,
+      meta: { ...meta, via: 'botcake', matchedProductId: aiResult.matchedProductId || null },
+    });
+    saveData();
+
+    return res.json({
+      reply: String(aiResult.replyText).slice(0, 1900),
+      image: imageUrls[0] || '',
+      image2: imageUrls[1] || '',
+      image3: imageUrls[2] || '',
+    });
+  } catch (err) {
+    console.error('[Botcake Bridge Error]:', err.response?.data || err.message);
+    return res.json({ reply: fallback, image: '' });
+  }
+}
+app.post('/botcake/reply', botcakeReplyHandler);
+// GET works too (Botcake's JSON API step supports GET); values come from the query string.
+app.get('/botcake/reply', (req, res) => {
+  req.body = { ...req.query };
+  return botcakeReplyHandler(req, res);
+});
+
 app.post('/webhook', (req, res) => {
   if (!isValidMetaSignature(req)) {
     console.warn('[Webhook] Rejected POST with invalid/missing X-Hub-Signature-256.');
