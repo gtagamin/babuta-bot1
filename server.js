@@ -3983,11 +3983,34 @@ app.get('*', (req, res) => {
   res.sendFile(path.join(__dirname, 'public', 'index.html'));
 });
 
+// Accepts a pasted Atlas string even with stray spaces, quotes or a "MONGODB_URI=" prefix,
+// and fills the password from MONGODB_PASSWORD when the string still has a placeholder.
+function cleanMongoUri(raw, password) {
+  if (!raw) return '';
+  let uri = String(raw).trim().replace(/^MONGODB_URI\s*=\s*/i, '').replace(/^["']|["']$/g, '').trim();
+  const at = uri.search(/mongodb(\+srv)?:\/\//);
+  if (at > 0) uri = uri.slice(at);
+  if (password) {
+    const enc = encodeURIComponent(String(password).trim());
+    uri = uri.replace(/<db_password>|<password>|PASTE_PASSWORD_HERE/g, enc);
+  }
+  if (!/^mongodb(\+srv)?:\/\//.test(uri)) {
+    console.warn('[DB] MONGODB_URI does not look like an Atlas connection string (it should start with mongodb+srv://). Length: ' + uri.length);
+    return '';
+  }
+  if (/<db_password>|<password>|PASTE_PASSWORD_HERE/.test(uri)) {
+    console.warn('[DB] MONGODB_URI still has the password placeholder — set MONGODB_PASSWORD or paste the password into it.');
+    return '';
+  }
+  return uri;
+}
+
 async function start() {
   persist.init(() => db);
-  if (process.env.MONGODB_URI) {
+  const mongoUri = cleanMongoUri(process.env.MONGODB_URI, process.env.MONGODB_PASSWORD);
+  if (mongoUri) {
     try {
-      await persist.connect(process.env.MONGODB_URI);
+      await persist.connect(mongoUri);
       const saved = await persist.load();
       if (saved) {
         // Re-run the normal loader so missing fields get their defaults.
