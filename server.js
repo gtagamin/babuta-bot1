@@ -2100,28 +2100,37 @@ async function autoProcessNewComment(commentRecord) {
       .then(() => { commentRecord.liked = true; })
       .catch(() => {});
 
-    // 2. Public reply: ONLY "ইনবক্স চেক করুন 📩" (NEVER reveal price publicly!)
-    if (!alreadyPublic) await replyToFbCommentPublic(commentRecord.id, publicReply)
-      .then(() => {
-        if (!Array.isArray(commentRecord.publicReplies)) commentRecord.publicReplies = [];
-        commentRecord.publicReplies.push({ text: publicReply, by: 'ai', at: new Date().toISOString() });
-        commentRecord.autoReplied = true;
-      })
-      .catch((e) => console.error('[FB Comment Public Reply Error]:', e.response?.data || e.message));
-
-    // 3. Private Inbox DM: Product details + Price + Photos + "আর কিছু জানতে চাচ্ছেন?"
+    // 2. Private inbox card first (photo + name + price). Old chats owned by Botcake can block it.
+    let inboxOk = false;
     await sendFbCommentPrivateReply(commentRecord.id, inboxMessage, matchedProd, commentRecord.postImage, commentRecord.senderName)
       .then((r) => {
+        inboxOk = true;
         commentRecord.inboxSent = true;
         if (r.recipientPsid) commentRecord.recipientPsid = r.recipientPsid;
         if (!Array.isArray(commentRecord.privateMessages)) commentRecord.privateMessages = [];
         commentRecord.privateMessages.push({
-          text: inboxMessage + (r.photosSent ? `\n[📷 ${r.photosSent}টি প্রোডাক্টের ছবি পাঠানো হয়েছে]` : ''),
+          text: inboxMessage + (r.photosSent ? `\n[📷 ছবি + দামের কার্ড পাঠানো হয়েছে]` : ''),
           by: 'ai',
           at: new Date().toISOString(),
         });
       })
-      .catch((e) => console.error('[FB Comment Private Reply Error]:', e.response?.data || e.message));
+      .catch((e) => {
+        commentRecord.inboxError = e.response?.data?.error?.message || e.message;
+        console.error('[FB Comment Private Reply Error]:', e.response?.data || e.message);
+      });
+
+    // 3. Public reply (never the price): "check inbox" only if the card really went; otherwise ask them to message us.
+    const first = String(commentRecord.senderName || '').trim().split(' ')[0];
+    const publicText = inboxOk
+      ? publicReply
+      : `${first && first !== 'Facebook' ? first + ', ' : ''}দাম আর ছবি জানতে আমাদের পেজে একটা মেসেজ দিন 💬 সাথে সাথে জানিয়ে দিচ্ছি ❤️`;
+    if (!alreadyPublic) await replyToFbCommentPublic(commentRecord.id, publicText)
+      .then(() => {
+        if (!Array.isArray(commentRecord.publicReplies)) commentRecord.publicReplies = [];
+        commentRecord.publicReplies.push({ text: publicText, by: 'ai', at: new Date().toISOString() });
+        commentRecord.autoReplied = true;
+      })
+      .catch((e) => console.error('[FB Comment Public Reply Error]:', e.response?.data || e.message));
 
     saveData();
     logActivity('comments', `Auto-Handled FB Comment (${commentRecord.senderName})`, `Liked + Replied + Inbox DM (${matchedProd?.name || 'BABUTA'})`);
