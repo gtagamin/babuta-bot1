@@ -265,6 +265,31 @@ function orderedGeminiKeys() {
   return [...keys.filter((k) => (geminiKeyCooldown.get(k) || 0) <= now), ...keys.filter((k) => (geminiKeyCooldown.get(k) || 0) > now)];
 }
 
+// ---- Several Groq API keys (last backup, text only) ---------------------------
+// GROQ_API_KEY (or dashboard field), GROQ_API_KEY_2 ... GROQ_API_KEY_9, or GROQ_API_KEYS (comma separated).
+const groqKeyCooldown = new Map();
+
+function getGroqKeys() {
+  const keys = [];
+  const add = (k) => {
+    const v = String(k || '').trim();
+    if (v && !v.startsWith('[PASTE_YOUR_') && !keys.includes(v)) keys.push(v);
+  };
+  add(getEffectiveKey('groqApiKey', 'GROQ_API_KEY'));
+  add(process.env.GROQ_API_KEY);
+  for (let i = 2; i <= 9; i++) add(process.env[`GROQ_API_KEY_${i}`]);
+  String(process.env.GROQ_API_KEYS || '')
+    .split(/[\s,;]+/)
+    .forEach(add);
+  return keys;
+}
+
+function orderedGroqKeys() {
+  const now = Date.now();
+  const keys = getGroqKeys();
+  return [...keys.filter((k) => (groqKeyCooldown.get(k) || 0) <= now), ...keys.filter((k) => (groqKeyCooldown.get(k) || 0) > now)];
+}
+
 function pickGeminiKey() {
   return orderedGeminiKeys()[0] || '';
 }
@@ -988,11 +1013,12 @@ function tryInstantReply(userText, hasMedia = false) {
 }
 
 async function callGroqFallback(systemInstruction, userPrompt) {
-  const groqKey = getEffectiveKey('groqApiKey', 'GROQ_API_KEY');
-  if (!groqKey) return null;
+  const groqKeys = orderedGroqKeys();
+  if (!groqKeys.length) return null;
 
   const groqModels = ['openai/gpt-oss-120b', 'qwen/qwen3.8-27b', 'openai/gpt-oss-20b'];
   let lastErr = null;
+  keyLoop: for (const groqKey of groqKeys) {
   for (const model of groqModels) {
     try {
       const res = await axios.post(
@@ -1018,7 +1044,18 @@ async function callGroqFallback(systemInstruction, userPrompt) {
       if (out) return out;
     } catch (err) {
       lastErr = err;
+      const status = err.response?.status || 0;
+      if (status === 429) {
+        groqKeyCooldown.set(groqKey, Date.now() + 15 * 60 * 1000);
+        console.warn(`[AI Failover] Groq key #${getGroqKeys().indexOf(groqKey) + 1} hit its limit, trying next key...`);
+        continue keyLoop;
+      }
+      if (status === 401 || status === 403) {
+        groqKeyCooldown.set(groqKey, Date.now() + 6 * 60 * 60 * 1000);
+        continue keyLoop;
+      }
     }
+  }
   }
   if (lastErr) throw lastErr;
   return '';
@@ -1044,7 +1081,7 @@ async function generateAiSalesReply({
 
   const geminiKeys = orderedGeminiKeys();
   const apiKey = geminiKeys[0] || '';
-  const groqKey = getEffectiveKey('groqApiKey', 'GROQ_API_KEY');
+  const groqKey = orderedGroqKeys()[0] || '';
   if (!apiKey && !groqKey) {
     throw new Error('Gemini API Key (or Groq Backup Key) is not configured in Settings');
   }
@@ -2664,14 +2701,15 @@ app.get('/api/state', (req, res) => {
     });
 
   const u = ensureTodayUsage();
-  const hasGroq = Boolean(getEffectiveKey('groqApiKey', 'GROQ_API_KEY'));
+  const groqKeyCount = getGroqKeys().length;
+  const hasGroq = groqKeyCount > 0;
   const geminiKeyCount = getGeminiKeys().length;
   const hasGemini = geminiKeyCount > 0;
 
   const flashRem = hasGemini ? Math.max(0, u.limits.geminiFlash * geminiKeyCount - u.geminiFlash) : 0;
   const liteRem = hasGemini ? Math.max(0, u.limits.geminiFlashLite * geminiKeyCount - u.geminiFlashLite) : 0;
-  const groqRem = hasGroq ? Math.max(0, u.limits.groq - u.groq) : 0;
-  const totalLimit = (hasGemini ? (u.limits.geminiFlash + u.limits.geminiFlashLite) * geminiKeyCount : 0) + (hasGroq ? u.limits.groq : 0);
+  const groqRem = hasGroq ? Math.max(0, u.limits.groq * groqKeyCount - u.groq) : 0;
+  const totalLimit = (hasGemini ? (u.limits.geminiFlash + u.limits.geminiFlashLite) * geminiKeyCount : 0) + (hasGroq ? u.limits.groq * groqKeyCount : 0);
   const totalUsed = u.geminiFlash + u.geminiFlashLite + u.groq;
   const totalRemaining = flashRem + liteRem + groqRem;
   const overallUsedPct = totalLimit > 0 ? Math.min(100, Math.round((totalUsed / totalLimit) * 100)) : 0;
@@ -2696,6 +2734,7 @@ app.get('/api/state', (req, res) => {
       ...u,
       hasGemini,
       geminiKeyCount,
+      groqKeyCount,
       hasGroq,
       totalLimit,
       totalUsed,
@@ -3257,7 +3296,7 @@ app.post('/api/inbox/summarize', async (req, res) => {
 
   try {
     const apiKey = pickGeminiKey();
-    const groqKey = getEffectiveKey('groqApiKey', 'GROQ_API_KEY');
+    const groqKey = orderedGroqKeys()[0] || '';
     let summary = '';
     const prompt = `Summarize this Bangladeshi e-commerce customer chat for the shop owner in 3 short Bengali bullet points (প্রোডাক্ট আগ্রহ, দাম/বাজেট, এবং বর্তমান অবস্থা/পরবর্তী করণীয়). Do NOT use ** markdown stars:\n\n${lines}`;
 
@@ -4412,6 +4451,7 @@ app.get('/api/channels/status', (req, res) => {
     aiReplyEnabled: Boolean(db.settings.aiReplyEnabled),
     geminiKeyCount: getGeminiKeys().length,
     geminiKeysResting: getGeminiKeys().filter((k) => (geminiKeyCooldown.get(k) || 0) > Date.now()).length,
+    groqKeyCount: getGroqKeys().length,
     channels,
     whatsapp: { state: wa.state, connected: wa.connected, me: wa.me, repliesToday: wa.repliesToday },
     waLinkKey: db.settings.waLinkKey || '',
@@ -4497,7 +4537,7 @@ async function start() {
 
   app.listen(PORT, () => {
     console.log(`BABUTA AI Pro server running on http://localhost:${PORT}`);
-    console.log(`[AI] Gemini API keys loaded: ${getGeminiKeys().length}`);
+    console.log(`[AI] Gemini API keys loaded: ${getGeminiKeys().length}, Groq keys: ${getGroqKeys().length}`);
     try {
       for (const p of db.products || []) {
         const imgs = [

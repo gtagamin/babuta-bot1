@@ -1521,7 +1521,7 @@
           (el.innerHTML =
             'AI অটো রিপ্লাই: ' +
             pill(data.aiReplyEnabled, 'চালু', 'বন্ধ') +
-            ` <span class="ml-2 text-[11px] text-zinc-500 dark:text-white/55">Gemini key: <b>${data.geminiKeyCount || 0}টা</b>${
+            ` <span class="ml-2 text-[11px] text-zinc-500 dark:text-white/55">Groq key: <b>${data.groqKeyCount || 0}টা</b> · Gemini key: <b>${data.geminiKeyCount || 0}টা</b>${
               data.geminiKeysResting ? ` (${data.geminiKeysResting}টা লিমিট শেষে বিশ্রামে)` : ''
             }</span>`)
       );
