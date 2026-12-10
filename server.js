@@ -231,7 +231,42 @@ function trackUsage(engine) {
   saveData();
 }
 
+// FB_PAGE_TOKEN may be a long-lived USER token (easier to get). Then the bot fetches the
+// Page's own token from it once and uses that everywhere.
+const FB_PAGE_ID = process.env.FB_PAGE_ID || '1320411354498740';
+let resolvedPageToken = { from: '', token: '', checkedAt: 0 };
+
+async function resolvePageToken() {
+  const raw = (db.settings.fbPageToken || '').trim() || (process.env.FB_PAGE_TOKEN || '').trim();
+  if (!raw) return;
+  try {
+    const me = await axios.get(`https://graph.facebook.com/${GRAPH_API_VERSION}/me`, {
+      params: { fields: 'id,name', access_token: raw },
+      timeout: 12000,
+    });
+    if (me.data?.id === FB_PAGE_ID) {
+      resolvedPageToken = { from: raw, token: '', checkedAt: Date.now() }; // already a Page token
+      console.log('[FB] Page token OK:', me.data.name);
+      return;
+    }
+    const pg = await axios.get(`https://graph.facebook.com/${GRAPH_API_VERSION}/${FB_PAGE_ID}`, {
+      params: { fields: 'name,access_token', access_token: raw },
+      timeout: 12000,
+    });
+    if (pg.data?.access_token) {
+      resolvedPageToken = { from: raw, token: pg.data.access_token, checkedAt: Date.now() };
+      console.log('[FB] Got Page token for', pg.data.name, 'from the user token.');
+    }
+  } catch (err) {
+    console.warn('[FB] Token check failed:', err.response?.data?.error?.message || err.message);
+  }
+}
+
 function getEffectiveKey(field, envName) {
+  if (field === 'fbPageToken' && resolvedPageToken.token) {
+    const raw = (db.settings.fbPageToken || '').trim() || (process.env.FB_PAGE_TOKEN || '').trim();
+    if (raw === resolvedPageToken.from) return resolvedPageToken.token;
+  }
   const val = (db.settings[field] || '').trim();
   if (val && !val.startsWith('[PASTE_YOUR_')) return val;
   return (process.env[envName] || '').trim();
@@ -3195,6 +3230,7 @@ app.post('/api/inbox/toggle-ai', (req, res) => {
 
 // Sync real Facebook Page Inbox conversations via Graph API
 app.post('/api/sync-facebook', async (req, res) => {
+  if (!resolvedPageToken.checkedAt || Date.now() - resolvedPageToken.checkedAt > 60 * 60 * 1000) await resolvePageToken().catch(() => {});
   const token = getEffectiveKey('fbPageToken', 'FB_PAGE_TOKEN');
   if (!token) {
     return res.status(400).json({ success: false, error: 'Facebook Page Access Token is missing.' });
@@ -3272,7 +3308,7 @@ app.post('/api/sync-facebook', async (req, res) => {
   }
 });
 
-app.post('/api/settings', (req, res) => {
+app.post('/api/settings', async (req, res) => {
   const incoming = req.body || {};
   const allowedKeys = [
     'aiReplyEnabled',
@@ -3322,6 +3358,7 @@ app.post('/api/settings', (req, res) => {
   }
 
   saveData();
+  if (incoming.fbPageToken !== undefined) await resolvePageToken().catch(() => {});
   res.json({ success: true, settings: db.settings });
 });
 
@@ -4708,6 +4745,8 @@ async function start() {
 
   app.listen(PORT, () => {
     console.log(`BABUTA AI Pro server running on http://localhost:${PORT}`);
+    resolvePageToken().catch(() => {});
+    setInterval(() => resolvePageToken().catch(() => {}), 6 * 60 * 60 * 1000);
     console.log(`[AI] Gemini API keys loaded: ${getGeminiKeys().length}, Groq keys: ${getGroqKeys().length}`);
     try {
       for (const p of db.products || []) {
