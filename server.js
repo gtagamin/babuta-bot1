@@ -2435,8 +2435,8 @@ async function runFollowUpCheck() {
 
   for (const session of Object.values(db.sessions)) {
     if (session.hasConfirmedOrder || session.followUpSent) continue;
-    // WhatsApp Web (unofficial linked device): never message first — it is the main ban trigger.
-    if (session.channel === 'whatsapp' && String(session.senderId).includes('@')) continue;
+    // WhatsApp: never message first (WhatsApp Web ban risk; Cloud API is not in use).
+    if (session.channel === 'whatsapp') continue;
     if (!session.history || session.history.length === 0) continue;
 
     const elapsed = now - (session.lastInteractionAt || 0);
