@@ -237,6 +237,52 @@ function getEffectiveKey(field, envName) {
   return (process.env[envName] || '').trim();
 }
 
+// ---- Several Gemini API keys -------------------------------------------------
+// Key 1: GEMINI_API_KEY (or the dashboard field). Extra keys: GEMINI_API_KEY_2 ... GEMINI_API_KEY_9
+// in Render, or several keys in GEMINI_API_KEYS separated by commas.
+// When one key hits its free daily/minute limit, the bot moves on to the next key.
+const geminiKeyCooldown = new Map(); // key -> timestamp until which it is skipped
+
+function getGeminiKeys() {
+  const keys = [];
+  const add = (k) => {
+    const v = String(k || '').trim();
+    if (v && !v.startsWith('[PASTE_YOUR_') && !keys.includes(v)) keys.push(v);
+  };
+  add(getEffectiveKey('geminiApiKey', 'GEMINI_API_KEY'));
+  add(process.env.GEMINI_API_KEY);
+  for (let i = 2; i <= 9; i++) add(process.env[`GEMINI_API_KEY_${i}`]);
+  String(process.env.GEMINI_API_KEYS || '')
+    .split(/[\s,;]+/)
+    .forEach(add);
+  return keys;
+}
+
+// Keys that are not resting first; resting keys last (they might have recovered).
+function orderedGeminiKeys() {
+  const now = Date.now();
+  const keys = getGeminiKeys();
+  return [...keys.filter((k) => (geminiKeyCooldown.get(k) || 0) <= now), ...keys.filter((k) => (geminiKeyCooldown.get(k) || 0) > now)];
+}
+
+function pickGeminiKey() {
+  return orderedGeminiKeys()[0] || '';
+}
+
+function noteGeminiKeyError(key, err) {
+  const msg = String((err && err.message) || err || '');
+  const status = Number(err && (err.status || err.code)) || 0;
+  if (status === 429 || /RESOURCE_EXHAUSTED|quota|rate limit|429/i.test(msg)) {
+    geminiKeyCooldown.set(key, Date.now() + 15 * 60 * 1000);
+    return 'quota';
+  }
+  if (status === 401 || status === 403 || /API key not valid|API_KEY_INVALID|PERMISSION_DENIED|API key expired/i.test(msg)) {
+    geminiKeyCooldown.set(key, Date.now() + 6 * 60 * 60 * 1000);
+    return 'bad_key';
+  }
+  return 'other';
+}
+
 function generateOrderId() {
   let id;
   const existing = new Set(db.orders.map((o) => o.id));
@@ -996,7 +1042,8 @@ async function generateAiSalesReply({
     }
   }
 
-  const apiKey = getEffectiveKey('geminiApiKey', 'GEMINI_API_KEY');
+  const geminiKeys = orderedGeminiKeys();
+  const apiKey = geminiKeys[0] || '';
   const groqKey = getEffectiveKey('groqApiKey', 'GROQ_API_KEY');
   if (!apiKey && !groqKey) {
     throw new Error('Gemini API Key (or Groq Backup Key) is not configured in Settings');
@@ -1036,28 +1083,37 @@ async function generateAiSalesReply({
 
   // Layer 1 & 2: Gemini 2.5 Flash -> automatic fallback to Gemini 2.5 Flash-Lite
   if (apiKey) {
-    const ai = new GoogleGenAI({ apiKey });
     const geminiModels = [GEMINI_MODEL, 'gemini-2.5-flash-lite'];
     let lastErr = null;
 
-    for (const modelName of geminiModels) {
-      try {
-        const response = await ai.models.generateContent({
-          model: modelName,
-          contents: promptParts,
-          config: {
-            systemInstruction,
-            responseMimeType: 'application/json',
-            temperature: 0.45,
-          },
-        });
-        rawText = response.text || '';
-        usedEngine = modelName;
-        lastErr = null;
-        break;
-      } catch (err) {
-        lastErr = err;
-        console.warn(`[AI Failover] ${modelName} failed (${err.message?.slice(0, 120)}), trying next backup...`);
+    // Every key gets Flash first, then Flash-Lite; then the next key.
+    keyLoop: for (let k = 0; k < geminiKeys.length; k++) {
+      const key = geminiKeys[k];
+      const ai = new GoogleGenAI({ apiKey: key });
+      for (const modelName of geminiModels) {
+        try {
+          const response = await ai.models.generateContent({
+            model: modelName,
+            contents: promptParts,
+            config: {
+              systemInstruction,
+              responseMimeType: 'application/json',
+              temperature: 0.45,
+            },
+          });
+          rawText = response.text || '';
+          usedEngine = modelName;
+          lastErr = null;
+          if (k > 0) console.log(`[AI Failover] Answered with Gemini key #${getGeminiKeys().indexOf(key) + 1}`);
+          break keyLoop;
+        } catch (err) {
+          lastErr = err;
+          const kind = noteGeminiKeyError(key, err);
+          console.warn(
+            `[AI Failover] key #${getGeminiKeys().indexOf(key) + 1} ${modelName} failed (${String(err.message || '').slice(0, 100)}), trying next...`
+          );
+          if (kind === 'bad_key') continue keyLoop; // this key is broken — skip its other model
+        }
       }
     }
 
@@ -1973,7 +2029,7 @@ async function handleWhatsAppEvent(value) {
 // ============================================================================
 
 async function generateVoiceCallReply(call, customerSpokenText) {
-  const apiKey = getEffectiveKey('geminiApiKey', 'GEMINI_API_KEY');
+  const apiKey = pickGeminiKey();
   if (!apiKey) throw new Error('Gemini API Key is not configured');
 
   const ai = new GoogleGenAI({ apiKey });
@@ -2079,7 +2135,7 @@ function buildMissedCallMessage(customerName = '', psid = '') {
 }
 
 async function generatePostCallSummary(call) {
-  const apiKey = getEffectiveKey('geminiApiKey', 'GEMINI_API_KEY');
+  const apiKey = pickGeminiKey();
   if (!apiKey || !call.transcript || call.transcript.length === 0) {
     return 'কাস্টমার কল করেছিলেন, তবে কোনো পূর্ণ কথোপকথন রেকর্ড হয়নি।';
   }
@@ -2609,12 +2665,13 @@ app.get('/api/state', (req, res) => {
 
   const u = ensureTodayUsage();
   const hasGroq = Boolean(getEffectiveKey('groqApiKey', 'GROQ_API_KEY'));
-  const hasGemini = Boolean(getEffectiveKey('geminiApiKey', 'GEMINI_API_KEY'));
+  const geminiKeyCount = getGeminiKeys().length;
+  const hasGemini = geminiKeyCount > 0;
 
-  const flashRem = hasGemini ? Math.max(0, u.limits.geminiFlash - u.geminiFlash) : 0;
-  const liteRem = hasGemini ? Math.max(0, u.limits.geminiFlashLite - u.geminiFlashLite) : 0;
+  const flashRem = hasGemini ? Math.max(0, u.limits.geminiFlash * geminiKeyCount - u.geminiFlash) : 0;
+  const liteRem = hasGemini ? Math.max(0, u.limits.geminiFlashLite * geminiKeyCount - u.geminiFlashLite) : 0;
   const groqRem = hasGroq ? Math.max(0, u.limits.groq - u.groq) : 0;
-  const totalLimit = (hasGemini ? u.limits.geminiFlash + u.limits.geminiFlashLite : 0) + (hasGroq ? u.limits.groq : 0);
+  const totalLimit = (hasGemini ? (u.limits.geminiFlash + u.limits.geminiFlashLite) * geminiKeyCount : 0) + (hasGroq ? u.limits.groq : 0);
   const totalUsed = u.geminiFlash + u.geminiFlashLite + u.groq;
   const totalRemaining = flashRem + liteRem + groqRem;
   const overallUsedPct = totalLimit > 0 ? Math.min(100, Math.round((totalUsed / totalLimit) * 100)) : 0;
@@ -2638,6 +2695,7 @@ app.get('/api/state', (req, res) => {
     usage: {
       ...u,
       hasGemini,
+      geminiKeyCount,
       hasGroq,
       totalLimit,
       totalUsed,
@@ -2773,7 +2831,7 @@ app.post('/api/upload-image', (req, res) => {
 // ONE-TIME Ad Video / Photo Visual Indexing (Saves compact text fingerprint so AI NEVER re-scans video!)
 app.post('/api/analyze-ad-media', async (req, res) => {
   const { mediaUrl, productName = '' } = req.body || {};
-  const apiKey = getEffectiveKey('geminiApiKey', 'GEMINI_API_KEY');
+  const apiKey = pickGeminiKey();
   if (!apiKey) return res.status(400).json({ success: false, error: 'Gemini API Key is required.' });
   if (!mediaUrl || !mediaUrl.startsWith('/uploads/')) {
     return res.status(400).json({ success: false, error: 'Upload an ad video or image first.' });
@@ -3064,7 +3122,7 @@ app.post('/api/parse-product-text', async (req, res) => {
   if (!rawText || !String(rawText).trim()) {
     return res.status(400).json({ success: false, error: 'Paste text first.' });
   }
-  const apiKey = getEffectiveKey('geminiApiKey', 'GEMINI_API_KEY');
+  const apiKey = pickGeminiKey();
   if (!apiKey) return res.status(400).json({ success: false, error: 'Gemini API key missing.' });
 
   try {
@@ -3198,7 +3256,7 @@ app.post('/api/inbox/summarize', async (req, res) => {
     .join('\n');
 
   try {
-    const apiKey = getEffectiveKey('geminiApiKey', 'GEMINI_API_KEY');
+    const apiKey = pickGeminiKey();
     const groqKey = getEffectiveKey('groqApiKey', 'GROQ_API_KEY');
     let summary = '';
     const prompt = `Summarize this Bangladeshi e-commerce customer chat for the shop owner in 3 short Bengali bullet points (প্রোডাক্ট আগ্রহ, দাম/বাজেট, এবং বর্তমান অবস্থা/পরবর্তী করণীয়). Do NOT use ** markdown stars:\n\n${lines}`;
@@ -3771,7 +3829,7 @@ app.post('/api/content/:id/train', async (req, res) => {
   const { linkedProductId } = req.body || {};
   if (linkedProductId !== undefined) item.linkedProductId = String(linkedProductId || '');
 
-  const apiKey = getEffectiveKey('geminiApiKey', 'GEMINI_API_KEY');
+  const apiKey = pickGeminiKey();
   if (!apiKey) return res.status(400).json({ success: false, error: 'Gemini API Key is required.' });
 
   try {
@@ -3816,7 +3874,7 @@ app.delete('/api/content/:id', (req, res) => {
 
 // Bulk Summarize recent unsummarized chats for the Chat Summaries Hub
 app.post('/api/insights/summarize-all', async (req, res) => {
-  const apiKey = getEffectiveKey('geminiApiKey', 'GEMINI_API_KEY');
+  const apiKey = pickGeminiKey();
   if (!apiKey) return res.status(400).json({ success: false, error: 'Gemini API Key missing.' });
 
   const sessions = Object.values(db.sessions)
@@ -4352,6 +4410,8 @@ app.get('/api/channels/status', (req, res) => {
   res.json({
     success: true,
     aiReplyEnabled: Boolean(db.settings.aiReplyEnabled),
+    geminiKeyCount: getGeminiKeys().length,
+    geminiKeysResting: getGeminiKeys().filter((k) => (geminiKeyCooldown.get(k) || 0) > Date.now()).length,
     channels,
     whatsapp: { state: wa.state, connected: wa.connected, me: wa.me, repliesToday: wa.repliesToday },
     waLinkKey: db.settings.waLinkKey || '',
@@ -4437,6 +4497,7 @@ async function start() {
 
   app.listen(PORT, () => {
     console.log(`BABUTA AI Pro server running on http://localhost:${PORT}`);
+    console.log(`[AI] Gemini API keys loaded: ${getGeminiKeys().length}`);
     try {
       for (const p of db.products || []) {
         const imgs = [
