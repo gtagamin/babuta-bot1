@@ -1,14 +1,14 @@
 {
   "name": "babuta-ai-pro",
   "version": "1.0.0",
-  "description": "BABUTA AI Pro \u2014 Omnichannel E-Commerce AI Sales, Customer Support & Order Management Platform for BABUTA",
+  "description": "BABUTA AI Pro — Omnichannel E-Commerce AI Sales, Customer Support & Order Management Platform for BABUTA",
   "main": "server.js",
   "scripts": {
     "start": "node server.js",
     "dev": "node --watch server.js"
   },
   "engines": {
-    "node": ">=18.0.0"
+    "node": ">=20.0.0"
   },
   "dependencies": {
     "@google/genai": "^1.0.0",
@@ -16,6 +16,8 @@
     "dotenv": "^16.4.7",
     "express": "^4.21.2",
     "msedge-tts": "^2.1.1",
-    "mongodb": "^6.10.0"
+    "mongodb": "^6.10.0",
+    "@whiskeysockets/baileys": "^7.2.0",
+    "qrcode": "^1.5.4"
   }
 }

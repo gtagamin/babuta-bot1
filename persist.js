@@ -167,6 +167,10 @@ async function deleteUpload(filename) {
   await mdb.collection('uploads').deleteOne({ _id: filename }).catch(() => {});
 }
 
+function collection(name) {
+  return mdb ? mdb.collection(name) : null;
+}
+
 function init(dbGetter) {
   getDb = dbGetter;
 }
@@ -180,4 +184,4 @@ async function close() {
   if (client) await client.close().catch(() => {});
 }
 
-module.exports = { init, connect, load, enabled, scheduleFlush, flush, close, saveUpload, readUpload, deleteUpload };
+module.exports = { init, connect, load, enabled, scheduleFlush, flush, close, saveUpload, readUpload, deleteUpload, collection };

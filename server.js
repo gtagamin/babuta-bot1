@@ -7,6 +7,7 @@ const crypto = require('crypto');
 const { GoogleGenAI } = require('@google/genai');
 const { MsEdgeTTS, OUTPUT_FORMAT } = require('msedge-tts');
 const persist = require('./persist');
+const waWeb = require('./wa-web');
 
 const app = express();
 const PORT = process.env.PORT || 3000;
@@ -1482,6 +1483,10 @@ async function sendInstagramMessage(igUserId, text, imageUrl = null) {
 }
 
 async function sendWhatsAppMessage(toPhone, text, imageUrl = null) {
+  // Chats that came in through WhatsApp Web (linked device) have ids like 8801...@s.whatsapp.net or ...@lid.
+  if (String(toPhone).includes('@')) {
+    return waWeb.sendHuman(String(toPhone), text, imageUrl ? [imageUrl] : []);
+  }
   const token = getEffectiveKey('waAccessToken', 'WA_ACCESS_TOKEN');
   const phoneId = getEffectiveKey('waPhoneNumberId', 'WA_PHONE_NUMBER_ID');
   if (!token || !phoneId) throw new Error('WhatsApp Cloud API Token or Phone ID not configured');
@@ -2430,6 +2435,8 @@ async function runFollowUpCheck() {
 
   for (const session of Object.values(db.sessions)) {
     if (session.hasConfirmedOrder || session.followUpSent) continue;
+    // WhatsApp Web (unofficial linked device): never message first — it is the main ban trigger.
+    if (session.channel === 'whatsapp' && String(session.senderId).includes('@')) continue;
     if (!session.history || session.history.length === 0) continue;
 
     const elapsed = now - (session.lastInteractionAt || 0);
@@ -2688,6 +2695,12 @@ app.post('/api/campaigns/send', async (req, res) => {
 
     const firstName = (s.customerName || 'আপু/ভাইয়া').split(' ')[0];
     const finalMsg = messageTemplate.replace(/\{name\}/gi, firstName);
+
+    if (s.channel === 'whatsapp' && String(s.senderId).includes('@')) {
+      failed++;
+      errors.push(`${s.customerName || s.senderId}: WhatsApp broadcast is off to avoid a ban.`);
+      continue;
+    }
 
     try {
       const isSimulated = String(s.senderId).startsWith('dashboard-') || String(s.senderId).startsWith('live-test') || String(s.senderId).startsWith('quota-');
@@ -4165,6 +4178,155 @@ app.get('/data-deletion', (req, res) => {
   res.send(`<!doctype html><html lang="en"><head><meta charset="utf-8"/><meta name="viewport" content="width=device-width,initial-scale=1"/><title>User Data Deletion — BABUTA</title><style>body{font-family:system-ui,sans-serif;max-width:760px;margin:40px auto;padding:0 20px;line-height:1.7;color:#1f2937}h1{color:#ea580c}</style></head><body><h1>User Data Deletion Instructions — BABUTA</h1><p>To delete your personal data or chat records associated with BABUTA:</p><ol><li>Send a message saying <strong>"Delete my data"</strong> to our Facebook Page <strong>Babuta</strong> or Instagram <strong>@babutashop420</strong>.</li><li>Our team will permanently remove your conversation logs and personal contact details within 48 hours.</li></ol></body></html>`);
 });
 
+// ============================================================================
+// WHATSAPP WEB (linked device) — AI replies on the shop's own WhatsApp number
+// ============================================================================
+
+async function handleWaWebMessage({ jid, phone, name, text, imagePart, audioPart, hadImage, hadAudio }) {
+  if (!db.settings.aiReplyEnabled) return null;
+  const session = getOrCreateSession('whatsapp', jid, name || '');
+  if (name && !session.customerName) session.customerName = name;
+  if (phone && !session.waPhone) session.waPhone = phone;
+  // Follow-ups are never sent through WhatsApp Web (ban risk).
+  session.followUpSent = true;
+
+  const inLabel = text || (hadImage ? '[WhatsApp Image Sent]' : hadAudio ? '[WhatsApp Voice Sent]' : '');
+  console.log(`[WA-Web] message from ${phone || jid}: ${String(inLabel).slice(0, 80)}`);
+  addChatLog({
+    channel: 'whatsapp',
+    senderId: jid,
+    senderName: name || phone || jid,
+    direction: 'in',
+    message: inLabel,
+  });
+  appendSessionHistory(
+    session,
+    'user',
+    text || (hadImage ? '[Customer sent an image]' : hadAudio ? '[Customer sent a voice message]' : '')
+  );
+
+  if (session.aiPaused) {
+    saveData();
+    return null;
+  }
+
+  const aiResult = await withTimeout(
+    generateAiSalesReply({ channel: 'whatsapp', senderId: jid, userText: text, imagePart, audioPart }),
+    40000
+  );
+  if (!aiResult || !aiResult.replyText) return null;
+
+  let meta = null;
+  try {
+    meta = await handleAiAction(aiResult, 'whatsapp', jid);
+  } catch (err) {
+    console.error('[WA-Web] action error:', err.message);
+  }
+  const imageUrls = getProductImagesToSend(aiResult.sendProductImages, aiResult.requestedColor || '')
+    .map((u) => resolvePublicImageUrl(u))
+    .filter((u) => /^https?:\/\//i.test(u));
+
+  appendSessionHistory(session, 'model', aiResult.replyText, { imageUrl: imageUrls[0] || null });
+  addChatLog({
+    channel: 'whatsapp',
+    senderId: jid,
+    senderName: name || phone || jid,
+    direction: 'out',
+    message: aiResult.replyText,
+    imageUrl: imageUrls[0] || null,
+    meta,
+  });
+  saveData();
+  return { text: aiResult.replyText, imageUrls };
+}
+
+function waLinkAuthorized(req) {
+  const token = String(req.query.token || (req.body && req.body.token) || '');
+  return isValidAdminToken(token);
+}
+
+function waLinkPage(res, inner, { refresh = 0, token = '' } = {}) {
+  const meta = refresh ? `<meta http-equiv="refresh" content="${refresh}">` : '';
+  res.set('Cache-Control', 'no-store');
+  res.send(`<!doctype html><html lang="bn"><head><meta charset="utf-8"/><meta name="viewport" content="width=device-width,initial-scale=1"/>${meta}<title>WhatsApp লিংক — BABUTA</title>
+<style>body{font-family:system-ui,sans-serif;max-width:520px;margin:24px auto;padding:0 16px;color:#1f2937;line-height:1.6}h1{font-size:22px;color:#16a34a}.box{border:1px solid #e5e7eb;border-radius:12px;padding:16px;margin:14px 0}input{font-size:16px;padding:10px;border:1px solid #d1d5db;border-radius:8px;width:100%;box-sizing:border-box}button{font-size:16px;padding:10px 16px;border:0;border-radius:8px;background:#16a34a;color:#fff;margin-top:8px;cursor:pointer}button.red{background:#dc2626}.code{font-size:34px;letter-spacing:6px;font-weight:700;text-align:center;font-family:monospace}.muted{color:#6b7280;font-size:14px}img{display:block;margin:8px auto;max-width:100%}</style></head><body>
+<h1>WhatsApp বট লিংক</h1>${inner}</body></html>`);
+}
+
+app.get('/wa-link', async (req, res) => {
+  if (!waLinkAuthorized(req)) {
+    return waLinkPage(
+      res,
+      `<div class="box"><form method="post" action="/wa-link/login"><p>অ্যাডমিন পাসওয়ার্ড দিন:</p><input type="password" name="password" autocomplete="current-password" required/><button type="submit">ঢুকুন</button></form></div>`
+    );
+  }
+  const token = String(req.query.token);
+  const st = waWeb.getStatus();
+  const t = encodeURIComponent(token);
+  let inner = '';
+
+  if (st.connected) {
+    inner = `<div class="box"><p>✅ <b>কানেক্টেড</b> — নম্বর: ${st.me || ''}</p>
+<p class="muted">এই ঘণ্টায় রিপ্লাই: ${st.repliesThisHour} · আজ: ${st.repliesToday}</p></div>
+<div class="box"><form method="post" action="/wa-link/logout?token=${t}" onsubmit="return confirm('WhatsApp বট আনলিংক করবেন?')"><button class="red" type="submit">আনলিংক করুন</button></form></div>`;
+    return waLinkPage(res, inner, { refresh: 30 });
+  }
+
+  let qrImg = '';
+  if (st.qr && Date.now() - st.qrAt < 60000) {
+    try {
+      const QRCode = require('qrcode');
+      qrImg = await QRCode.toDataURL(st.qr, { width: 320, margin: 1 });
+    } catch (err) {
+      qrImg = '';
+    }
+  }
+
+  inner += `<div class="box"><p>অবস্থা: <b>${st.state}</b>${st.lastError ? ` <span class="muted">(${String(st.lastError).slice(0, 120)})</span>` : ''}</p></div>`;
+
+  if (st.pairingCode && Date.now() - st.pairingAt < 3 * 60 * 1000) {
+    inner += `<div class="box"><p><b>লিংক কোড:</b></p><p class="code">${st.pairingCode}</p>
+<p>ফোনে WhatsApp Business → <b>⋮ / Settings → Linked devices → Link a device → Link with phone number instead</b> → এই কোডটা লিখুন।</p></div>`;
+  }
+
+  inner += `<div class="box"><p><b>উপায় ১ — QR স্ক্যান</b> (অন্য ফোন/কম্পিউটারে এই পেজ খোলা থাকলে)</p>
+${qrImg ? `<img src="${qrImg}" alt="QR"/>` : '<p class="muted">QR তৈরি হচ্ছে… কয়েক সেকেন্ড পর পেজ নিজে রিফ্রেশ হবে।</p>'}
+<p class="muted">ফোনে WhatsApp Business → Linked devices → Link a device → এই QR স্ক্যান করুন।</p></div>
+<div class="box"><p><b>উপায় ২ — কোড দিয়ে</b> (একই ফোনে এই পেজ খোলা থাকলে)</p>
+<form method="post" action="/wa-link/pair?token=${t}"><input name="phone" value="8801725720544" inputmode="numeric"/><button type="submit">লিংক কোড আনুন</button></form></div>`;
+
+  return waLinkPage(res, inner, { refresh: st.pairingCode ? 20 : 8 });
+});
+
+app.post('/wa-link/login', express.urlencoded({ extended: false }), (req, res) => {
+  const password = String((req.body && req.body.password) || '').trim();
+  if (!getAdminPassword() || password !== getAdminPassword()) {
+    return waLinkPage(res, `<div class="box"><p>❌ ভুল পাসওয়ার্ড।</p><a href="/wa-link">আবার চেষ্টা করুন</a></div>`);
+  }
+  res.redirect(`/wa-link?token=${encodeURIComponent(makeAdminToken(getAdminPassword()))}`);
+});
+
+app.post('/wa-link/pair', express.urlencoded({ extended: false }), async (req, res) => {
+  if (!waLinkAuthorized(req)) return res.redirect('/wa-link');
+  const token = encodeURIComponent(String(req.query.token));
+  try {
+    await waWeb.requestPairingCode(req.body && req.body.phone);
+    res.redirect(`/wa-link?token=${token}`);
+  } catch (err) {
+    waLinkPage(res, `<div class="box"><p>❌ ${String(err.message).slice(0, 200)}</p><a href="/wa-link?token=${token}">ফিরে যান</a></div>`);
+  }
+});
+
+app.post('/wa-link/logout', async (req, res) => {
+  if (!waLinkAuthorized(req)) return res.redirect('/wa-link');
+  await waWeb.logout().catch(() => {});
+  res.redirect(`/wa-link?token=${encodeURIComponent(String(req.query.token))}`);
+});
+
+app.get('/api/wa-web/status', (req, res) => {
+  res.json({ success: true, ...waWeb.getStatus(), qr: undefined });
+});
+
 // Fallback to SPA
 app.get('*', (req, res) => {
   res.sendFile(path.join(__dirname, 'public', 'index.html'));
@@ -4220,6 +4382,13 @@ async function start() {
     }
   } else {
     console.warn('[DB] MONGODB_URI is not set — data lives in data.json and is lost when Render restarts.');
+  }
+
+  // WhatsApp Web linked device (login kept in MongoDB). Set WA_WEB_DISABLED=true to turn off.
+  if (persist.enabled() && String(process.env.WA_WEB_DISABLED || '').toLowerCase() !== 'true') {
+    waWeb
+      .start({ getCollection: (name) => persist.collection(name), onMessage: handleWaWebMessage })
+      .catch((err) => console.error('[WA-Web] could not start:', err.message));
   }
 
   app.listen(PORT, () => {
