@@ -73,6 +73,19 @@
     </div>
   </div>
 
+  <!-- Manual send queue (Business Suite, 1–7 days) -->
+  <div id="manualQueueModal" class="hidden fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
+    <div class="w-full max-w-lg max-h-[85vh] flex flex-col bg-white dark:bg-warm-900 border border-zinc-200 dark:border-white/10 rounded-2xl">
+      <div class="p-4 border-b border-zinc-200 dark:border-white/10 flex items-center justify-between">
+        <div><h3 class="font-display text-sm font-bold">⏰ নিজে পাঠানোর লিস্ট</h3>
+        <p class="text-[11px] text-zinc-500">"কপি করে খুলুন" চাপুন → Business Suite-এ <b>Ctrl+V</b> → <b>Enter</b>। তারপর পরের জন।</p></div>
+        <button onclick="document.getElementById('manualQueueModal').classList.add('hidden')" class="text-zinc-400 text-lg">✕</button>
+      </div>
+      <div id="manualQueueList" class="flex-1 overflow-y-auto p-3 space-y-2"></div>
+      <div id="manualQueueFoot" class="p-3 border-t border-zinc-200 dark:border-white/10 text-[11px] text-zinc-500"></div>
+    </div>
+  </div>
+
   <!-- Toast -->
   <div id="toast" class="fixed bottom-5 right-5 z-50 hidden max-w-sm px-4 py-3 rounded-2xl shadow-2xl border text-xs font-medium transition-all"></div>
 
@@ -605,9 +618,14 @@
 
               <div class="flex flex-wrap items-center justify-between gap-2">
                 <div id="cmpReach" class="text-[11px] leading-relaxed flex-1 min-w-[220px]"></div>
-                <button onclick="sendBulkCampaign(this)" class="px-5 py-2.5 rounded-xl bg-accent-500 hover:bg-accent-600 text-white text-xs font-bold shadow-sm transition">
-                  🚀 পাঠান
-                </button>
+                <div class="flex flex-col gap-2">
+                  <button onclick="sendBulkCampaign(this)" class="px-5 py-2.5 rounded-xl bg-accent-500 hover:bg-accent-600 text-white text-xs font-bold shadow-sm transition">
+                    🚀 পাঠান (✅ যারা)
+                  </button>
+                  <button onclick="openManualQueue()" class="px-5 py-2 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 text-amber-700 dark:text-amber-400 text-xs font-bold transition">
+                    ⏰ নিজে পাঠানোর লিস্ট
+                  </button>
+                </div>
               </div>
             </div>
 
@@ -1777,6 +1795,61 @@
       } finally {
         btn.disabled = false;
       }
+    }
+
+
+    // ---- Manual send queue: copy personalised text + open the chat in Business Suite ----
+    const FB_PAGE_ID_UI = '1320411354498740';
+    let manualDone = {};
+    try { manualDone = JSON.parse(localStorage.getItem('babuta_manual_done') || '{}'); } catch (_) {}
+    function manualText(c) {
+      const tpl = document.getElementById('cmpMessage').value.trim();
+      const first = String(c.customerName || '').split(' ')[0] || 'আপু/ভাইয়া';
+      return tpl.replace(/\{name\}/gi, first);
+    }
+    function bsuiteLink(c) {
+      const box = c.channel === 'instagram' ? 'instagram_direct' : 'messenger';
+      return `https://business.facebook.com/latest/inbox/${box}?asset_id=${FB_PAGE_ID_UI}&selected_item_id=${encodeURIComponent(c.senderId)}`;
+    }
+    function openManualQueue() {
+      if (!document.getElementById('cmpMessage').value.trim()) return showToast('আগে "কী লিখবেন" ঘরে মেসেজ লিখুন', 'error');
+      const list = (appState.conversations || []).filter((c) => selectedCampaignKeys.has(c.key) && campaignReach(c) === 'manual');
+      if (!list.length) return showToast('টিক দেওয়াদের মধ্যে ⏰ চিহ্নের কেউ নেই', 'error');
+      document.getElementById('manualQueueModal').classList.remove('hidden');
+      renderManualQueue(list);
+    }
+    function renderManualQueue(list) {
+      const msgKey = document.getElementById('cmpMessage').value.trim().slice(0, 60);
+      const el = document.getElementById('manualQueueList');
+      el.innerHTML = list
+        .map((c, i) => {
+          const done = manualDone[c.key + '|' + msgKey];
+          return `<div class="flex items-center gap-3 p-2.5 rounded-xl border ${done ? 'border-emerald-500/40 bg-emerald-500/5' : 'border-zinc-200 dark:border-white/10'}">
+            <div class="w-9 h-9 rounded-full overflow-hidden shrink-0">${renderAvatar(c.customerName, c.profilePic)}</div>
+            <div class="flex-1 min-w-0"><div class="text-xs font-semibold truncate">${i + 1}. ${escapeHtml(c.customerName)}</div>
+              <div class="text-[10px] text-zinc-500">${(CH_META[c.channel] || {}).name || c.channel}</div></div>
+            ${done ? '<span class="text-emerald-600 text-xs font-semibold">✓ পাঠানো</span>' : ''}
+            <button onclick="manualCopyOpen('${escapeHtml(c.key)}', this)" class="px-3 py-1.5 rounded-lg ${done ? 'border border-zinc-200 dark:border-white/15 text-zinc-500' : 'bg-accent-500 text-white'} text-[11px] font-semibold shrink-0">${done ? 'আবার খুলুন' : 'কপি করে খুলুন'}</button>
+          </div>`;
+        })
+        .join('');
+      const n = list.filter((c) => manualDone[c.key + '|' + msgKey]).length;
+      document.getElementById('manualQueueFoot').textContent = `${n} / ${list.length} জনকে পাঠানো হয়েছে। লিংকে চ্যাট না খুললে Business Suite-এ নাম দিয়ে খুঁজুন।`;
+    }
+    async function manualCopyOpen(key, btn) {
+      const c = (appState.conversations || []).find((x) => x.key === key);
+      if (!c) return;
+      const text = manualText(c);
+      try { await navigator.clipboard.writeText(text); } catch (_) {
+        const ta = document.createElement('textarea'); ta.value = text; document.body.appendChild(ta); ta.select(); document.execCommand('copy'); ta.remove();
+      }
+      window.open(bsuiteLink(c), 'babuta_bsuite');
+      const msgKey = document.getElementById('cmpMessage').value.trim().slice(0, 60);
+      manualDone[c.key + '|' + msgKey] = Date.now();
+      try { localStorage.setItem('babuta_manual_done', JSON.stringify(manualDone)); } catch (_) {}
+      showToast(`${c.customerName}-এর মেসেজ কপি হয়েছে — Ctrl+V তারপর Enter`);
+      const list = (appState.conversations || []).filter((x) => selectedCampaignKeys.has(x.key) && campaignReach(x) === 'manual');
+      renderManualQueue(list);
     }
 
     async function copyLoginLink(btn) {
