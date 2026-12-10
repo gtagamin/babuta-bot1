@@ -4240,8 +4240,18 @@ async function handleWaWebMessage({ jid, phone, name, text, imagePart, audioPart
   return { text: aiResult.replyText, imageUrls };
 }
 
+// Secret link key for the WhatsApp link page (no password needed). Created once, kept in MongoDB.
+function getWaLinkKey() {
+  if (!db.settings.waLinkKey) {
+    db.settings.waLinkKey = crypto.randomBytes(12).toString('hex');
+    saveData();
+  }
+  return db.settings.waLinkKey;
+}
+
 function waLinkAuthorized(req) {
   const token = String(req.query.token || (req.body && req.body.token) || '');
+  if (token && token === getWaLinkKey()) return true;
   return isValidAdminToken(token);
 }
 
@@ -4255,10 +4265,7 @@ function waLinkPage(res, inner, { refresh = 0, token = '' } = {}) {
 
 app.get('/wa-link', async (req, res) => {
   if (!waLinkAuthorized(req)) {
-    return waLinkPage(
-      res,
-      `<div class="box"><form method="post" action="/wa-link/login"><p>অ্যাডমিন পাসওয়ার্ড দিন:</p><input type="password" name="password" autocomplete="current-password" required/><button type="submit">ঢুকুন</button></form></div>`
-    );
+    return waLinkPage(res, `<div class="box"><p>এই পেজ খুলতে গোপন লিংকটা লাগবে।</p></div>`);
   }
   const token = String(req.query.token);
   const st = waWeb.getStatus();
@@ -4386,6 +4393,8 @@ async function start() {
 
   // WhatsApp Web linked device (login kept in MongoDB). Set WA_WEB_DISABLED=true to turn off.
   if (persist.enabled() && String(process.env.WA_WEB_DISABLED || '').toLowerCase() !== 'true') {
+    const base = (process.env.RENDER_EXTERNAL_URL || '').replace(/\/+$/, '');
+    console.log(`[WA-Web] Link page: ${base}/wa-link?token=${getWaLinkKey()}`);
     waWeb
       .start({ getCollection: (name) => persist.collection(name), onMessage: handleWaWebMessage })
       .catch((err) => console.error('[WA-Web] could not start:', err.message));
