@@ -1696,15 +1696,46 @@ function buildCommentProductCard(product, fallbackImage = '') {
   };
 }
 
-async function sendFbCommentPrivateReply(commentId, text, product = null, fallbackImage = '') {
+// A customer who chatted before has a thread owned by Botcake. Find their PSID by name so we can
+// borrow the thread for the one private reply and hand it straight back.
+function findMessengerPsidByName(name) {
+  const n = String(name || '').trim().toLowerCase();
+  if (!n) return null;
+  const hits = Object.entries(db.sessions || {}).filter(
+    ([k, sess]) => k.startsWith('messenger:') && String(sess.customerName || '').trim().toLowerCase() === n
+  );
+  return hits.length === 1 ? hits[0][1].senderId || hits[0][0].slice('messenger:'.length) : null;
+}
+
+async function sendFbCommentPrivateReply(commentId, text, product = null, fallbackImage = '', senderName = '') {
   const token = getEffectiveKey('fbPageToken', 'FB_PAGE_TOKEN');
   if (!token) throw new Error('Facebook Page Access Token not configured');
-  const post = (message) =>
+  const rawPost = (message) =>
     axios.post(
       `https://graph.facebook.com/${GRAPH_API_VERSION}/me/messages`,
       { recipient: { comment_id: commentId }, message },
       { params: { access_token: token }, timeout: 15000 }
     );
+  const post = async (message) => {
+    try {
+      return await rawPost(message);
+    } catch (err) {
+      const psid = isThreadControlError(err) ? findMessengerPsidByName(senderName) : null;
+      if (!psid) throw err;
+      const ctl = (path, extra = {}) =>
+        axios.post(
+          `https://graph.facebook.com/${GRAPH_API_VERSION}/me/${path}`,
+          { recipient: { id: psid }, ...extra },
+          { params: { access_token: token }, timeout: 15000 }
+        );
+      await ctl('take_thread_control', { metadata: 'comment private reply' });
+      try {
+        return await rawPost(message);
+      } finally {
+        await ctl('pass_thread_control', { target_app_id: BOTCAKE_APP_ID, metadata: 'back to bot' }).catch(() => {});
+      }
+    }
+  };
 
   let recipientPsid = null;
   let photosSent = 0;
@@ -2079,7 +2110,7 @@ async function autoProcessNewComment(commentRecord) {
       .catch((e) => console.error('[FB Comment Public Reply Error]:', e.response?.data || e.message));
 
     // 3. Private Inbox DM: Product details + Price + Photos + "আর কিছু জানতে চাচ্ছেন?"
-    await sendFbCommentPrivateReply(commentRecord.id, inboxMessage, matchedProd, commentRecord.postImage)
+    await sendFbCommentPrivateReply(commentRecord.id, inboxMessage, matchedProd, commentRecord.postImage, commentRecord.senderName)
       .then((r) => {
         commentRecord.inboxSent = true;
         if (r.recipientPsid) commentRecord.recipientPsid = r.recipientPsid;
@@ -4795,7 +4826,7 @@ app.post('/api/comments/:id/smart-handle', async (req, res) => {
   }
 
   try {
-    const dmRes = await sendFbCommentPrivateReply(comment.id, inboxMsg, matchedProd);
+    const dmRes = await sendFbCommentPrivateReply(comment.id, inboxMsg, matchedProd, comment.postImage, comment.senderName);
     if (!Array.isArray(comment.privateMessages)) comment.privateMessages = [];
     comment.privateMessages.push({
       text: inboxMsg + (dmRes.photosSent ? `\n[📷 ${dmRes.photosSent}টি প্রোডাক্টের ছবি পাঠানো হয়েছে]` : ''),
