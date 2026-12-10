@@ -49,26 +49,12 @@
 </head>
 <body class="bg-[#F7F6F3] dark:bg-warm-950 text-zinc-900 dark:text-[#F5F4F0] min-h-screen flex">
 
-  <!-- Admin Password Lock Screen Overlay -->
-  <div id="authLockScreen" class="fixed inset-0 z-50 bg-[#F7F6F3] dark:bg-warm-950 flex items-center justify-center p-4">
-    <div class="w-full max-w-sm bg-white dark:bg-warm-900 border border-zinc-200 dark:border-white/10 rounded-3xl p-7 shadow-2xl space-y-6 text-center">
-      <div class="flex flex-col items-center space-y-3">
-        <img src="/babuta-logo.jpg" alt="BABUTA" class="w-20 h-20 rounded-full object-cover ring-4 ring-accent-500/25 shadow-lg" />
-        <div>
-          <h2 class="font-display text-xl font-bold text-zinc-900 dark:text-white">BABUTA AI Pro</h2>
-          <p class="text-xs text-zinc-500 dark:text-white/50 mt-0.5">Admin Dashboard Locked — Enter Password</p>
-        </div>
-      </div>
-      <form onsubmit="submitAdminLogin(event)" class="space-y-3 text-left">
-        <div>
-          <label class="block text-xs font-medium text-zinc-500 dark:text-white/55 mb-1">Admin Password</label>
-          <input id="adminPasswordInput" type="password" placeholder="Enter password..." autofocus class="w-full bg-zinc-50 dark:bg-white/[0.05] border border-zinc-200 dark:border-white/15 rounded-xl px-4 py-2.5 text-sm focus:outline-none focus:border-accent-500" />
-        </div>
-        <div id="authErrorMsg" class="hidden text-xs text-red-400 font-medium"></div>
-        <button id="btnAdminUnlock" type="submit" class="w-full py-2.5 rounded-xl bg-accent-500 hover:bg-accent-600 text-white text-sm font-semibold shadow-sm transition">
-          🔒 Unlock Dashboard
-        </button>
-      </form>
+  <!-- Locked: open with the secret link -->
+  <div id="authLockScreen" class="hidden fixed inset-0 z-50 bg-[#F7F6F3] dark:bg-warm-950 flex items-center justify-center p-4">
+    <div class="w-full max-w-sm bg-white dark:bg-warm-900 border border-zinc-200 dark:border-white/10 rounded-3xl p-7 shadow-2xl space-y-4 text-center">
+      <img src="/babuta-logo.jpg" alt="BABUTA" class="w-20 h-20 mx-auto rounded-full object-cover ring-4 ring-accent-500/25 shadow-lg" />
+      <h2 class="font-display text-xl font-bold text-zinc-900 dark:text-white">BABUTA AI Pro</h2>
+      <p class="text-sm text-zinc-500 dark:text-white/60">ড্যাশবোর্ড খুলতে আপনার সেভ করা <b>লগইন লিংক</b> দিয়ে এই পেজ খুলুন।</p>
     </div>
   </div>
 
@@ -180,10 +166,6 @@
         <div class="text-[11px] text-zinc-500 dark:text-white/45 mt-0.5">Instant + 3-Layer Failover</div>
       </div>
 
-      <button onclick="logoutAdmin()" class="w-full flex items-center justify-between px-3 py-2 rounded-xl text-xs font-medium text-zinc-600 dark:text-white/55 hover:bg-red-500/10 hover:text-red-400 transition">
-        <span>Lock Dashboard</span>
-        <span>🔒</span>
-      </button>
 
       <button onclick="toggleTheme()" class="w-full flex items-center justify-between px-3 py-2 rounded-xl text-xs font-medium text-zinc-600 dark:text-white/55 hover:bg-zinc-100 dark:hover:bg-white/[0.05] transition">
         <span id="themeLabel">Switch to Light Mode</span>
@@ -257,6 +239,15 @@
       <!-- TAB 0: OVERVIEW & ANALYTICS (Presswayy Bento Grid)               -->
       <!-- ================================================================ -->
       <section id="tab-overview" class="tab-panel space-y-6">
+        <!-- Login link (save it once; opens the dashboard without a password) -->
+        <div class="bg-accent-500/10 border border-accent-500/30 rounded-2xl p-4">
+          <div class="text-sm font-bold mb-1">🔗 আপনার লগইন লিংক</div>
+          <p class="text-xs text-zinc-500 dark:text-white/55 mb-2">এই লিংক দিয়েই ড্যাশবোর্ড খুলবেন — কোনো পাসওয়ার্ড লাগবে না। কপি করে নিরাপদ জায়গায় সেভ রাখুন, কাউকে দেবেন না।</p>
+          <div class="flex gap-2">
+            <input type="text" readonly class="LOGIN_LINK_BOX w-full bg-white dark:bg-white/[0.05] border border-zinc-200 dark:border-white/10 rounded-xl px-3 py-2 text-xs font-mono" value="লোড হচ্ছে…" onclick="this.select()" />
+            <button type="button" onclick="copyLoginLink(this)" class="px-4 py-2 rounded-xl bg-accent-500 hover:bg-accent-600 text-white text-xs font-semibold whitespace-nowrap">কপি</button>
+          </div>
+        </div>
 
         <!-- Live channel connections (Botcake + WhatsApp linked device) -->
         <div class="bg-white dark:bg-white/[0.04] border border-zinc-200/80 dark:border-white/10 rounded-2xl p-5">
@@ -1091,6 +1082,16 @@
       <!-- ================================================================ -->
       <section id="tab-settings" class="tab-panel hidden space-y-5">
 
+        <!-- Login link (save it once; opens the dashboard without a password) -->
+        <div class="bg-accent-500/10 border border-accent-500/30 rounded-2xl p-4">
+          <div class="text-sm font-bold mb-1">🔗 আপনার লগইন লিংক</div>
+          <p class="text-xs text-zinc-500 dark:text-white/55 mb-2">এই লিংক দিয়েই ড্যাশবোর্ড খুলবেন — কোনো পাসওয়ার্ড লাগবে না। কপি করে নিরাপদ জায়গায় সেভ রাখুন, কাউকে দেবেন না।</p>
+          <div class="flex gap-2">
+            <input type="text" readonly class="LOGIN_LINK_BOX w-full bg-white dark:bg-white/[0.05] border border-zinc-200 dark:border-white/10 rounded-xl px-3 py-2 text-xs font-mono" value="লোড হচ্ছে…" onclick="this.select()" />
+            <button type="button" onclick="copyLoginLink(this)" class="px-4 py-2 rounded-xl bg-accent-500 hover:bg-accent-600 text-white text-xs font-semibold whitespace-nowrap">কপি</button>
+          </div>
+        </div>
+
         <!-- Live channel connections (Botcake + WhatsApp linked device) -->
         <div class="bg-white dark:bg-white/[0.04] border border-zinc-200/80 dark:border-white/10 rounded-2xl p-5">
           <div class="flex flex-wrap items-center justify-between gap-2 mb-4">
@@ -1169,10 +1170,6 @@
             <div>
               <label class="block text-xs text-zinc-500 dark:text-white/55 mb-1">Steadfast Secret Key</label>
               <input id="setSfSecretKey" type="password" autocomplete="off" class="w-full bg-zinc-50 dark:bg-white/[0.05] border border-zinc-200 dark:border-white/10 rounded-xl px-3 py-2 text-xs font-mono" />
-            </div>
-            <div>
-              <label class="block text-xs text-zinc-500 dark:text-white/55 mb-1">Admin Dashboard Password (Login Lock)</label>
-              <input id="setAdminPassword" type="password" autocomplete="off" placeholder="babuta2026" class="w-full bg-zinc-50 dark:bg-white/[0.05] border border-accent-500/30 rounded-xl px-3 py-2 text-xs font-mono" />
             </div>
             <div>
               <label class="block text-xs text-zinc-500 dark:text-white/55 mb-1">Public App URL (Render.com URL)</label>
@@ -1515,11 +1512,27 @@
         })
         .join('');
       document.querySelectorAll('.CHANNEL_GRID').forEach((el) => (el.innerHTML = html));
+      if (data.waLinkKey) {
+        const link = location.origin + '/?token=' + encodeURIComponent(data.waLinkKey);
+        document.querySelectorAll('.LOGIN_LINK_BOX').forEach((el) => (el.value = link));
+      }
       document.querySelectorAll('.CHANNEL_AI_PILL').forEach(
         (el) => (el.innerHTML = 'AI অটো রিপ্লাই: ' + pill(data.aiReplyEnabled, 'চালু', 'বন্ধ'))
       );
     }
     setInterval(() => { if (!document.hidden) loadChannelStatus(); }, 20000);
+    async function copyLoginLink(btn) {
+      const el = btn.parentElement.querySelector('.LOGIN_LINK_BOX');
+      try {
+        await navigator.clipboard.writeText(el.value);
+      } catch {
+        el.select();
+        document.execCommand('copy');
+      }
+      const old = btn.textContent;
+      btn.textContent = 'কপি হয়েছে ✓';
+      setTimeout(() => (btn.textContent = old), 1800);
+    }
 
     async function loadState(silent = false) {
       try {
@@ -1572,7 +1585,6 @@
         document.getElementById('setWaPhoneId').value = s.waPhoneNumberId || '';
         document.getElementById('setSfApiKey').value = s.steadfastApiKey || '';
         document.getElementById('setSfSecretKey').value = s.steadfastSecretKey || '';
-        if (document.getElementById('setAdminPassword')) document.getElementById('setAdminPassword').value = s.adminPassword || 'babuta2026';
         document.getElementById('setPublicBaseUrl').value = s.publicBaseUrl || '';
         document.getElementById('setDhakaFee').value = s.dhakaDeliveryCharge ?? 70;
         document.getElementById('setOutsideFee').value = s.outsideDhakaDeliveryCharge ?? 130;
@@ -3308,7 +3320,6 @@
         waPhoneNumberId: document.getElementById('setWaPhoneId').value,
         steadfastApiKey: document.getElementById('setSfApiKey').value,
         steadfastSecretKey: document.getElementById('setSfSecretKey').value,
-        adminPassword: document.getElementById('setAdminPassword')?.value || 'babuta2026',
         publicBaseUrl: document.getElementById('setPublicBaseUrl').value,
         customInstructions: document.getElementById('setCustomInstructions').value,
         dhakaDeliveryCharge: Number(document.getElementById('setDhakaFee').value) || 70,
