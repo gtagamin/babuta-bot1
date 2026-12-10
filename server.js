@@ -171,6 +171,7 @@ function loadData() {
     const raw = fs.readFileSync(DATA_FILE, 'utf8');
     const parsed = JSON.parse(raw);
     return {
+      ...parsed, // keep newer top-level keys (promoCodes, smsContacts, …) across restarts
       settings: { ...defaults.settings, ...(parsed.settings || {}) },
       trainingRules: Array.isArray(parsed.trainingRules) ? parsed.trainingRules : defaults.trainingRules,
       products: Array.isArray(parsed.products) ? parsed.products : defaults.products,
@@ -3039,6 +3040,10 @@ function smsAudiencePhones(audience) {
     const ph = normalizeBdPhone(o.phone);
     if (ph) map.set(ph, o.customerName || '');
   }
+  for (const c of db.smsContacts || []) {
+    const ph = normalizeBdPhone(c.phone);
+    if (ph && !map.has(ph)) map.set(ph, c.name || '');
+  }
   if (audience === 'all') {
     for (const s of Object.values(db.sessions || {})) {
       const ph = normalizeBdPhone(s.waPhone || s.phone || '');
@@ -3089,8 +3094,34 @@ async function sendSmsBatch(numbers, text) {
 }
 
 function smsAudienceCounts() {
-  return { buyers: smsAudiencePhones('buyers').length, all: smsAudiencePhones('all').length };
+  return {
+    buyers: smsAudiencePhones('buyers').length,
+    all: smsAudiencePhones('all').length,
+    uploaded: (db.smsContacts || []).length,
+  };
 }
+
+// ---- Uploaded customer numbers (e.g. Steadfast export) ----
+app.post('/api/sms-contacts', (req, res) => {
+  const list = Array.isArray(req.body?.contacts) ? req.body.contacts : [];
+  if (!Array.isArray(db.smsContacts)) db.smsContacts = [];
+  const have = new Set(db.smsContacts.map((c) => c.phone));
+  let added = 0;
+  for (const c of list.slice(0, 20000)) {
+    const ph = normalizeBdPhone(c?.phone || '');
+    if (!/^01[3-9]\d{8}$/.test(ph) || have.has(ph)) continue;
+    have.add(ph);
+    db.smsContacts.push({ phone: ph, name: String(c?.name || '').slice(0, 60), source: String(c?.source || 'upload').slice(0, 30), addedAt: new Date().toISOString() });
+    added++;
+  }
+  saveData();
+  res.json({ success: true, added, total: db.smsContacts.length });
+});
+app.delete('/api/sms-contacts', (req, res) => {
+  db.smsContacts = [];
+  saveData();
+  res.json({ success: true });
+});
 
 app.post('/api/campaigns/sms', async (req, res) => {
   const { message = '', audience = 'buyers', test = '' } = req.body || {};

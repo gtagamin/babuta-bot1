@@ -660,6 +660,16 @@
               <option value="buyers">আগের ক্রেতারা</option>
               <option value="all">সব কাস্টমার (যাদের নম্বর আছে)</option>
             </select>
+            <div class="rounded-xl border border-dashed border-zinc-300 dark:border-white/15 p-2.5 space-y-1.5">
+              <label class="flex items-center justify-center gap-2 py-1.5 rounded-lg bg-zinc-100 dark:bg-white/[0.06] text-xs font-semibold cursor-pointer hover:bg-zinc-200 dark:hover:bg-white/10">
+                📂 Steadfast / Excel ফাইল থেকে নম্বর যোগ করুন
+                <input type="file" accept=".xlsx,.xls,.csv,.txt" class="hidden" onchange="uploadSmsContacts(this)" />
+              </label>
+              <div class="flex items-center justify-between text-[10px] text-zinc-500">
+                <span id="smsUploadedInfo">আপলোড করা নম্বর: ০</span>
+                <button onclick="clearSmsContacts()" class="underline">সব মুছুন</button>
+              </div>
+            </div>
             <textarea id="smsText" rows="4" oninput="updateSmsInfo()" placeholder="যেমন: BABUTA notun collection eseche! Code NEW50 dile 50tk chhar. Dekhun: fb.com/..." class="w-full bg-zinc-50 dark:bg-white/[0.05] border border-zinc-200 dark:border-white/10 rounded-xl px-3 py-2 text-xs"></textarea>
             <div id="smsInfo" class="text-[11px] text-zinc-500 dark:text-white/55"></div>
             <div class="flex gap-2">
@@ -1659,6 +1669,8 @@
       if (!el) return;
       const aud = document.getElementById('smsAudience')?.value || 'buyers';
       const n = (appState.smsAudience || {})[aud] || 0;
+      const up = document.getElementById('smsUploadedInfo');
+      if (up) up.textContent = `আপলোড করা নম্বর: ${(appState.smsAudience || {}).uploaded || 0}`;
       const txt = document.getElementById('smsText')?.value || '';
       const unicode = /[^\x00-\x7F]/.test(txt);
       const per = unicode ? 70 : 160;
@@ -1692,6 +1704,62 @@
       await fetch('/api/promos/' + encodeURIComponent(code), { method: 'DELETE' });
       loadState(true);
     }
+
+    // ---- Upload customer numbers from a Steadfast / Excel / CSV file ----
+    function loadSheetJs() {
+      if (window.XLSX) return Promise.resolve();
+      return new Promise((ok, bad) => {
+        const sc = document.createElement('script');
+        sc.src = 'https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js';
+        sc.onload = ok; sc.onerror = () => bad(new Error('Excel পড়ার টুল লোড হয়নি'));
+        document.head.appendChild(sc);
+      });
+    }
+    function phonesFromRows(rows) {
+      const out = [];
+      const header = (rows[0] || []).map((h) => String(h || '').toLowerCase());
+      const nameCol = header.findIndex((h) => /name|নাম/.test(h));
+      for (const row of rows) {
+        for (const cell of row || []) {
+          const digits = String(cell ?? '').replace(/[^\d]/g, '');
+          const m = digits.match(/(?:88)?(01[3-9]\d{8})/);
+          if (m) { out.push({ phone: m[1], name: nameCol >= 0 ? String(row[nameCol] || '') : '', source: 'steadfast' }); break; }
+        }
+      }
+      return out;
+    }
+    async function uploadSmsContacts(input) {
+      const file = input.files && input.files[0];
+      input.value = '';
+      if (!file) return;
+      try {
+        let rows;
+        if (/\.(csv|txt)$/i.test(file.name)) {
+          rows = (await file.text()).split(/\r?\n/).map((l) => l.split(/[,;\t]/));
+        } else {
+          await loadSheetJs();
+          const wb = XLSX.read(await file.arrayBuffer(), { type: 'array' });
+          rows = [];
+          wb.SheetNames.forEach((n) => rows.push(...XLSX.utils.sheet_to_json(wb.Sheets[n], { header: 1, raw: false })));
+        }
+        const contacts = phonesFromRows(rows);
+        if (!contacts.length) return showToast('ফাইলে কোনো ফোন নম্বর পাওয়া যায়নি', 'error');
+        const r = await fetch('/api/sms-contacts', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ contacts }) });
+        const d = await r.json();
+        if (!d.success) throw new Error(d.error || 'হয়নি');
+        showToast(`${d.added} টা নতুন নম্বর যোগ হয়েছে (মোট ${d.total})`);
+        loadState(true);
+      } catch (err) {
+        showToast(err.message, 'error');
+      }
+    }
+    async function clearSmsContacts() {
+      if (!confirm('আপলোড করা সব নম্বর মুছে ফেলবেন?')) return;
+      await fetch('/api/sms-contacts', { method: 'DELETE' });
+      showToast('মুছে ফেলা হয়েছে');
+      loadState(true);
+    }
+
     async function sendSms(btn, isTest) {
       const message = document.getElementById('smsText').value.trim();
       const audience = document.getElementById('smsAudience').value;
