@@ -2579,6 +2579,7 @@ async function botcakeReplyHandler(req, res) {
   const psid = String(body.psid || body.user_id || body.id || '').trim();
   const text = String(body.text || body.message || '').trim().slice(0, 2000);
   const name = String(body.name || body.full_name || '').trim().slice(0, 80);
+  const picRaw = String(body.pic || body.avatar || body.profile_pic || '').trim();
   // Optional customer photo / voice note link (Botcake User Input saves it to a field).
   const mediaUrlRaw = String(body.media || body.image_url || body.file || body.attachment || '').trim();
 
@@ -2623,7 +2624,12 @@ async function botcakeReplyHandler(req, res) {
   try {
     addChatLog({ channel, senderId, senderName: clean(name) || undefined, direction: 'in', message: userText });
     const session = getOrCreateSession(channel, senderId);
-    if (clean(name) && !session.customerName) session.customerName = clean(name);
+    const badName = (n) => !n || /^(customer|facebook user|fb customer)/i.test(String(n).trim());
+    if (clean(name) && badName(session.customerName)) session.customerName = clean(name);
+    if (/^https?:\/\//i.test(clean(picRaw)) && !session.profilePic) {
+      session.profilePic = clean(picRaw);
+      session.profilePicAt = Date.now();
+    }
     if (session.tag === 'new') session.tag = 'processing';
     const msgAge = detectBabyAgeGroup(userText);
     if (msgAge) session.babyAgeGroup = msgAge;
