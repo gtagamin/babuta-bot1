@@ -567,21 +567,11 @@ async function sendOwnerMobileAlert({ title, body, category = 'alert' }) {
   // 3. Optional Direct Mobile SIM SMS via Bangladeshi BulkSMSBD API (if configured)
   const phone = normalizeBdPhone(db.settings.ownerAlertPhone || process.env.OWNER_ALERT_PHONE || '');
   const smsKey = getEffectiveKey('smsApiKey', 'SMS_API_KEY');
-  const senderId = (db.settings.smsSenderId || process.env.SMS_SENDER_ID || '8809617613541').trim();
-
   if (phone && smsKey) {
     try {
       const smsMsg = `${title}: ${body}`.slice(0, 300);
-      await axios.get('http://bulksmsbd.net/api/smsapi', {
-        params: {
-          api_key: smsKey,
-          type: 'text',
-          number: '88' + phone,
-          senderid: senderId,
-          message: smsMsg,
-        },
-        timeout: 12000,
-      });
+      const r = await sendSmsBatch([phone], smsMsg);
+      if (!r.ok) throw new Error(r.error);
       console.log(`[Owner Alert] Direct Mobile SMS sent to 88${phone}`);
       return { via: pushSent ? 'mobile_push+sms' : 'sms' };
     } catch (err) {
@@ -3058,6 +3048,46 @@ function smsAudiencePhones(audience) {
   return [...map.entries()];
 }
 
+
+// ---- SMS provider (Alpha SMS / sms.net.bd by default; BulkSMSBD if SMS_PROVIDER=bulksmsbd) ----
+function smsProvider() {
+  return String(db.settings.smsProvider || process.env.SMS_PROVIDER || 'alpha').toLowerCase();
+}
+function withBrand(text) {
+  const t = String(text || '').trim();
+  return /babuta|বাবুটা/i.test(t) ? t : `${t}\n- Babuta`;
+}
+// numbers: array of 11-digit BD numbers (01XXXXXXXXX). Returns { ok, error }
+async function sendSmsBatch(numbers, text) {
+  const smsKey = getEffectiveKey('smsApiKey', 'SMS_API_KEY');
+  if (!smsKey) return { ok: false, error: 'SMS API key নেই' };
+  const to = numbers.map((n) => '88' + n).join(',');
+  const msg = withBrand(text);
+  try {
+    if (smsProvider() === 'bulksmsbd') {
+      const senderId = (db.settings.smsSenderId || process.env.SMS_SENDER_ID || '').trim();
+      const r = await axios.get('http://bulksmsbd.net/api/smsapi', {
+        params: { api_key: smsKey, type: 'text', number: to, senderid: senderId, message: msg },
+        timeout: 20000,
+      });
+      const code = Number(r.data?.response_code ?? r.data?.code ?? 202);
+      return code === 202 || code === 200
+        ? { ok: true }
+        : { ok: false, error: r.data?.error_message || JSON.stringify(r.data).slice(0, 120) };
+    }
+    const body = new URLSearchParams({ api_key: smsKey, msg, to });
+    const r = await axios.post('https://api.sms.net.bd/sendsms', body.toString(), {
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      timeout: 20000,
+    });
+    return Number(r.data?.error) === 0
+      ? { ok: true }
+      : { ok: false, error: `${r.data?.error}: ${r.data?.msg || JSON.stringify(r.data).slice(0, 120)}` };
+  } catch (err) {
+    return { ok: false, error: err.response?.data?.msg || err.message };
+  }
+}
+
 function smsAudienceCounts() {
   return { buyers: smsAudiencePhones('buyers').length, all: smsAudiencePhones('all').length };
 }
@@ -3068,8 +3098,6 @@ app.post('/api/campaigns/sms', async (req, res) => {
   if (!text) return res.status(400).json({ success: false, error: 'মেসেজ লিখুন।' });
   const smsKey = getEffectiveKey('smsApiKey', 'SMS_API_KEY');
   if (!smsKey) return res.status(400).json({ success: false, error: 'SMS কোম্পানির API key বসানো নেই (Render → SMS_API_KEY)।' });
-  const senderId = (db.settings.smsSenderId || process.env.SMS_SENDER_ID || '').trim();
-
   const list = test ? [[normalizeBdPhone(test), '']] : smsAudiencePhones(audience === 'all' ? 'all' : 'buyers');
   if (!list.length || !list[0][0]) return res.status(400).json({ success: false, error: 'কোনো ফোন নম্বর পাওয়া যায়নি।' });
 
@@ -3077,21 +3105,12 @@ app.post('/api/campaigns/sms', async (req, res) => {
   let failed = 0;
   let lastError = '';
   for (let i = 0; i < list.length; i += 50) {
-    const batch = list.slice(i, i + 50).map(([ph]) => '88' + ph).join(',');
-    try {
-      const r = await axios.get('http://bulksmsbd.net/api/smsapi', {
-        params: { api_key: smsKey, type: 'text', number: batch, senderid: senderId, message: text },
-        timeout: 20000,
-      });
-      const code = Number(r.data?.response_code ?? r.data?.code ?? 202);
-      if (code === 202 || code === 200) sent += list.slice(i, i + 50).length;
-      else {
-        failed += list.slice(i, i + 50).length;
-        lastError = r.data?.error_message || r.data?.success_message || JSON.stringify(r.data).slice(0, 120);
-      }
-    } catch (err) {
-      failed += list.slice(i, i + 50).length;
-      lastError = err.message;
+    const chunk = list.slice(i, i + 50);
+    const r = await sendSmsBatch(chunk.map(([ph]) => ph), text);
+    if (r.ok) sent += chunk.length;
+    else {
+      failed += chunk.length;
+      lastError = r.error;
     }
   }
   if (!Array.isArray(db.campaigns)) db.campaigns = [];
