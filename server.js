@@ -1660,47 +1660,79 @@ function buildCommentInboxProductMessage(customerName, product) {
   return lines.join('\n').replace(/\*\*/g, '');
 }
 
-async function sendFbCommentPrivateReply(commentId, text, productForPhotos = null) {
+function absoluteMediaUrl(u) {
+  if (!u) return '';
+  if (/^https?:\/\//i.test(u)) return u;
+  const base = (process.env.RENDER_EXTERNAL_URL || 'https://babuta-bot1.onrender.com').replace(/\/+$/, '');
+  return base + (u.startsWith('/') ? u : '/' + u);
+}
+
+// Meta allows ONE private reply per comment, so photo + name + price go out together as one card.
+// Quick replies come back as normal customer messages, so the AI continues the chat from there.
+function buildCommentProductCard(product, fallbackImage = '') {
+  const img = absoluteMediaUrl(getProductImagesToSend([product.id])[0] || product.imageUrl || fallbackImage);
+  if (!img) return null;
+  const dhaka = db.settings.dhakaDeliveryCharge || 70;
+  return {
+    attachment: {
+      type: 'template',
+      payload: {
+        template_type: 'generic',
+        image_aspect_ratio: 'square',
+        elements: [
+          {
+            title: String(product.name || 'Babuta').slice(0, 80),
+            subtitle: `দাম ৳${product.askingPrice} · ঢাকায় ডেলিভারি ৳${dhaka} · দেখে টাকা দিবেন`.slice(0, 80),
+            image_url: img,
+          },
+        ],
+      },
+    },
+    quick_replies: [
+      { content_type: 'text', title: '📦 অর্ডার করব', payload: 'COMMENT_ORDER' },
+      { content_type: 'text', title: '📸 আরো ছবি', payload: 'COMMENT_PHOTOS' },
+      { content_type: 'text', title: '❓ প্রশ্ন আছে', payload: 'COMMENT_ASK' },
+    ],
+  };
+}
+
+async function sendFbCommentPrivateReply(commentId, text, product = null, fallbackImage = '') {
   const token = getEffectiveKey('fbPageToken', 'FB_PAGE_TOKEN');
   if (!token) throw new Error('Facebook Page Access Token not configured');
+  const post = (message) =>
+    axios.post(
+      `https://graph.facebook.com/${GRAPH_API_VERSION}/me/messages`,
+      { recipient: { comment_id: commentId }, message },
+      { params: { access_token: token }, timeout: 15000 }
+    );
 
   let recipientPsid = null;
+  let photosSent = 0;
+  const card = product ? buildCommentProductCard(product, fallbackImage) : null;
   try {
-    const res = await axios.post(
-      `https://graph.facebook.com/${GRAPH_API_VERSION}/me/messages`,
-      {
-        recipient: { comment_id: commentId },
-        message: { text: String(text).slice(0, 1990) },
-      },
-      { params: { access_token: token }, timeout: 15000 }
-    );
+    if (!card) throw new Error('no card');
+    const res = await post(card);
     recipientPsid = res.data?.recipient_id || null;
-  } catch (err) {
-    // Fallback to legacy private_replies endpoint
-    await axios.post(
-      `https://graph.facebook.com/${GRAPH_API_VERSION}/${commentId}/private_replies`,
-      { message: String(text).slice(0, 1990) },
-      { params: { access_token: token }, timeout: 15000 }
-    );
+    photosSent = 1;
+  } catch (cardErr) {
+    if (card) console.error('[Comment Card Error]:', cardErr.response?.data || cardErr.message);
+    const res = await post({
+      text: String(text).slice(0, 1990),
+      quick_replies: [
+        { content_type: 'text', title: '📦 অর্ডার করব', payload: 'COMMENT_ORDER' },
+        { content_type: 'text', title: '📸 ছবি দেখান', payload: 'COMMENT_PHOTOS' },
+      ],
+    });
+    recipientPsid = res.data?.recipient_id || null;
   }
 
-  let photosSent = 0;
-  if (recipientPsid && productForPhotos) {
-    const imgs = getProductImagesToSend([productForPhotos.id]).slice(0, 3);
-    for (const imgUrl of imgs) {
-      if (/^https?:\/\//i.test(imgUrl)) {
-        await sendMessengerImage(recipientPsid, imgUrl)
-          .then(() => { photosSent++; })
-          .catch((e) => console.error('[Comment DM Photo Error]:', e.response?.data || e.message));
-      }
-    }
-    // Also record in Messenger session so Live Inbox has full context when customer replies!
+  if (recipientPsid && product) {
+    // Remember the product so the AI knows what the customer means when they tap a button.
     const session = getOrCreateSession('messenger', recipientPsid);
-    session.interestedProduct = productForPhotos.name;
-    appendSessionHistory(session, 'model', text, { imageUrl: imgs[0] || null });
+    session.interestedProduct = product.name;
+    appendSessionHistory(session, 'model', `${text}${photosSent ? '\n[ছবি + দামের কার্ড পাঠানো হয়েছে]' : ''}`);
     saveData();
   }
-
   return { recipientPsid, photosSent };
 }
 
@@ -1982,11 +2014,12 @@ async function autoProcessNewComment(commentRecord) {
     return;
   }
 
-  // Skip if already replied
-  if ((commentRecord.publicReplies && commentRecord.publicReplies.length > 0) || commentRecord.autoReplied) {
+  // Skip if our inbox card already went out (Meta allows one private reply per comment)
+  if (commentRecord.inboxSent) {
     saveData();
     return;
   }
+  const alreadyPublic = Array.isArray(commentRecord.publicReplies) && commentRecord.publicReplies.length > 0;
 
   try {
     const matchedProd = matchProductForComment(commentRecord.postId, commentRecord.postCaption, commentRecord.message);
@@ -1999,7 +2032,7 @@ async function autoProcessNewComment(commentRecord) {
       .catch(() => {});
 
     // 2. Public reply: ONLY "ইনবক্স চেক করুন 📩" (NEVER reveal price publicly!)
-    await replyToFbCommentPublic(commentRecord.id, publicReply)
+    if (!alreadyPublic) await replyToFbCommentPublic(commentRecord.id, publicReply)
       .then(() => {
         if (!Array.isArray(commentRecord.publicReplies)) commentRecord.publicReplies = [];
         commentRecord.publicReplies.push({ text: publicReply, by: 'ai', at: new Date().toISOString() });
@@ -2008,8 +2041,9 @@ async function autoProcessNewComment(commentRecord) {
       .catch((e) => console.error('[FB Comment Public Reply Error]:', e.response?.data || e.message));
 
     // 3. Private Inbox DM: Product details + Price + Photos + "আর কিছু জানতে চাচ্ছেন?"
-    await sendFbCommentPrivateReply(commentRecord.id, inboxMessage, matchedProd)
+    await sendFbCommentPrivateReply(commentRecord.id, inboxMessage, matchedProd, commentRecord.postImage)
       .then((r) => {
+        commentRecord.inboxSent = true;
         if (r.recipientPsid) commentRecord.recipientPsid = r.recipientPsid;
         if (!Array.isArray(commentRecord.privateMessages)) commentRecord.privateMessages = [];
         commentRecord.privateMessages.push({
@@ -4563,7 +4597,7 @@ async function syncFacebookCommentsInternal() {
 
       // Fully automate BRAND-NEW comments (within last 10 mins) even if webhook was missed or app is in Dev Mode!
       const ageMs = Date.now() - new Date(newRec.createdAt).getTime();
-      if (ageMs >= 0 && ageMs <= 10 * 60 * 1000 && repliesFromPage.length === 0 && !newRec.hidden) {
+      if (ageMs >= 0 && ageMs <= 10 * 60 * 1000 && !newRec.hidden) {
         autoProcessNewComment(newRec).catch(() => {});
       }
     }
