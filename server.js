@@ -3668,7 +3668,7 @@ app.get('/api/fb/diag', async (req, res) => {
       .get(`https://graph.facebook.com/${GRAPH_API_VERSION}/${path}`, { params, timeout: 12000 })
       .then((r) => r.data)
       .catch((e) => ({ error: e.response?.data?.error?.message || e.message }));
-  const userTok = String(process.env.FB_PAGE_TOKEN || '').trim();
+  const userTok = String(db.settings.fbPageToken || process.env.FB_PAGE_TOKEN || '').trim();
   const pageTok = getEffectiveKey('fbPageToken', 'FB_PAGE_TOKEN');
   const perms = await g('me/permissions', { access_token: userTok });
   out.permissions = Array.isArray(perms.data) ? perms.data.filter((p) => p.status === 'granted').map((p) => p.permission) : perms;
