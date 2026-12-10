@@ -1518,7 +1518,7 @@ async function sendWhatsAppMessage(toPhone, text, imageUrl = null) {
   }
 }
 
-async function downloadWhatsAppMedia(mediaId) {
+async function downloadWhatsAppMedia(mediaId, defaultMime = 'image/jpeg') {
   const token = getEffectiveKey('waAccessToken', 'WA_ACCESS_TOKEN');
   if (!token) return null;
   const metaRes = await axios.get(`https://graph.facebook.com/${GRAPH_API_VERSION}/${mediaId}`, {
@@ -1527,7 +1527,12 @@ async function downloadWhatsAppMedia(mediaId) {
   });
   const mediaUrl = metaRes.data?.url;
   if (!mediaUrl) return null;
-  return downloadImageAsInlinePart(mediaUrl, `Bearer ${token}`);
+  const part = await downloadMediaAsInlinePart(mediaUrl, defaultMime, `Bearer ${token}`);
+  // WhatsApp voice notes arrive as audio/ogg (opus); Gemini accepts audio/ogg.
+  if (part?.inlineData?.mimeType) {
+    part.inlineData.mimeType = part.inlineData.mimeType.split(';')[0].trim();
+  }
+  return part;
 }
 
 function resolvePublicImageUrl(rawUrl) {
@@ -1900,27 +1905,34 @@ async function handleWhatsAppEvent(value) {
   for (const msg of messages) {
     const from = msg.from;
     const senderName = contacts[0]?.profile?.name || from;
-    const text = msg.text?.body || msg.image?.caption || '';
+    const text = msg.text?.body || msg.image?.caption || msg.button?.text || msg.interactive?.button_reply?.title || '';
     const mediaId = msg.type === 'image' ? msg.image?.id : null;
+    const audioId = msg.type === 'audio' ? msg.audio?.id : null;
 
-    if (!from || (!text && !mediaId)) continue;
+    if (!from || (!text && !mediaId && !audioId)) continue;
 
+    const inLabel = text || (mediaId ? '[WhatsApp Image Sent]' : '[WhatsApp Voice Sent]');
+    console.log(`[WhatsApp] message from ${from}: ${inLabel.slice(0, 80)}`);
     addChatLog({
       channel: 'whatsapp',
       senderId: from,
       senderName,
       direction: 'in',
-      message: text || '[WhatsApp Image Sent]',
+      message: inLabel,
     });
 
     const session = getOrCreateSession('whatsapp', from);
     session.followUpSent = false;
-    appendSessionHistory(session, 'user', text || '[Customer sent an image]');
+    appendSessionHistory(session, 'user', text || (mediaId ? '[Customer sent an image]' : '[Customer sent a voice message]'));
 
     try {
       let imagePart = null;
+      let audioPart = null;
       if (mediaId) {
-        imagePart = await downloadWhatsAppMedia(mediaId);
+        imagePart = await downloadWhatsAppMedia(mediaId, 'image/jpeg');
+      }
+      if (audioId) {
+        audioPart = await downloadWhatsAppMedia(audioId, 'audio/ogg');
       }
 
       const aiResult = await generateAiSalesReply({
@@ -1928,6 +1940,7 @@ async function handleWhatsAppEvent(value) {
         senderId: from,
         userText: text,
         imagePart,
+        audioPart,
       });
 
       const meta = await handleAiAction(aiResult, 'whatsapp', from);
