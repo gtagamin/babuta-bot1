@@ -3660,6 +3660,25 @@ async function enrichProfilePics() {
   }
 }
 
+// Diagnostics: which Facebook permissions the token has, and why names/photos fail.
+app.get('/api/fb/diag', async (req, res) => {
+  const out = {};
+  const g = (path, params) =>
+    axios
+      .get(`https://graph.facebook.com/${GRAPH_API_VERSION}/${path}`, { params, timeout: 12000 })
+      .then((r) => r.data)
+      .catch((e) => ({ error: e.response?.data?.error?.message || e.message }));
+  const userTok = String(process.env.FB_PAGE_TOKEN || '').trim();
+  const pageTok = getEffectiveKey('fbPageToken', 'FB_PAGE_TOKEN');
+  const perms = await g('me/permissions', { access_token: userTok });
+  out.permissions = Array.isArray(perms.data) ? perms.data.filter((p) => p.status === 'granted').map((p) => p.permission) : perms;
+  const m = Object.values(db.sessions).find((x) => x.channel === 'messenger' && !x.profilePic && /^\d+$/.test(String(x.senderId)));
+  if (m) out.profileTest = await g(String(m.senderId), { fields: 'name,profile_pic', access_token: pageTok });
+  const c = (db.comments || []).find((x) => /facebook user/i.test(x.senderName || ''));
+  if (c) out.commentTest = await g(c.id, { fields: 'from,message', access_token: pageTok });
+  res.json(out);
+});
+
 app.post('/api/sync-facebook', async (req, res) => {
   if (!resolvedPageToken.checkedAt || Date.now() - resolvedPageToken.checkedAt > 60 * 60 * 1000) await resolvePageToken().catch(() => {});
   const token = getEffectiveKey('fbPageToken', 'FB_PAGE_TOKEN');
