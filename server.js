@@ -2222,7 +2222,7 @@ async function botcakeReplyHandler(req, res) {
   let rawText = text;
   try {
     const rawQ = String(req.originalUrl || '').split('?').slice(1).join('?');
-    const m = rawQ.match(/(?:^|&)text=([\s\S]*?)(?:&name=[\s\S]*)?$/);
+    const m = rawQ.match(/(?:^|&)text=([\s\S]*?)(?:&(?:name|channel)=[\s\S]*)?$/);
     if (m && /https?%3A|https?:/i.test(m[1])) {
       let decoded = m[1];
       try { decoded = decodeURIComponent(m[1].replace(/\+/g, '%20')); } catch (_) {}
@@ -2250,7 +2250,9 @@ async function botcakeReplyHandler(req, res) {
   console.log('[Botcake] message from', senderId, ':', userText.slice(0, 60), mediaUrl ? '(+media)' : '');
   if (!userText && !mediaUrl) return res.json({ reply: fallback, image: '', ...botcakeDynamic(fallback) });
 
-  const channel = 'messenger';
+  const channel = ['instagram', 'whatsapp', 'messenger'].includes(String(body.channel || '').toLowerCase())
+    ? String(body.channel).toLowerCase()
+    : 'messenger';
   try {
     addChatLog({ channel, senderId, senderName: clean(name) || undefined, direction: 'in', message: userText });
     const session = getOrCreateSession(channel, senderId);
