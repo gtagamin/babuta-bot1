@@ -512,6 +512,113 @@
       <!-- TAB 1B: CUSTOMER SEGMENTATION & BULK RETARGETING CAMPAIGNS       -->
       <!-- ================================================================ -->
       <section id="tab-campaigns" class="tab-panel hidden space-y-5">
+        <div class="grid grid-cols-1 lg:grid-cols-12 gap-6">
+
+          <!-- Left: Smart Audience Filter & Matched Customers -->
+          <div class="lg:col-span-5 bg-white dark:bg-white/[0.04] border border-zinc-200/80 dark:border-white/10 rounded-2xl p-5 space-y-4">
+            <div class="flex items-center justify-between">
+              <h2 class="font-display text-sm font-bold">১. কাকে পাঠাবেন</h2>
+              <span id="cmpMatchedCount" class="px-2.5 py-0.5 rounded-full text-xs font-bold bg-accent-500/15 text-accent-500">0 Matched</span>
+            </div>
+
+            <div class="grid grid-cols-2 gap-3">
+              <div>
+                <label class="block text-[11px] text-zinc-500 dark:text-white/55 mb-1">কাস্টমার</label>
+                <select id="cmpFilterType" onchange="renderCampaignAudience()" class="w-full bg-zinc-50 dark:bg-warm-900 border border-zinc-200 dark:border-white/10 rounded-xl px-2.5 py-2 text-xs">
+                  <option value="all">সবাই</option>
+                  <option value="pending">কেনেনি (দাম শুনে চলে গেছে)</option>
+                  <option value="buyers">আগে কিনেছে</option>
+                </select>
+              </div>
+              <div>
+                <label class="block text-[11px] text-zinc-500 dark:text-white/55 mb-1">বাচ্চার বয়স</label>
+                <select id="cmpFilterAge" onchange="renderCampaignAudience()" class="w-full bg-zinc-50 dark:bg-warm-900 border border-zinc-200 dark:border-white/10 rounded-xl px-2.5 py-2 text-xs">
+                  <option value="all">সব বয়স</option>
+                  <option value="0-12m">0–12 Months</option>
+                  <option value="1-3y">1–3 Years</option>
+                  <option value="3-5y">3–5 Years</option>
+                  <option value="5-8y">5–8 Years</option>
+                  <option value="9-12y">9–12 Years</option>
+                </select>
+              </div>
+              <div>
+                <label class="block text-[11px] text-zinc-500 dark:text-white/55 mb-1">চ্যানেল</label>
+                <select id="cmpFilterChannel" onchange="renderCampaignAudience()" class="w-full bg-zinc-50 dark:bg-warm-900 border border-zinc-200 dark:border-white/10 rounded-xl px-2.5 py-2 text-xs">
+                  <option value="all">সব চ্যানেল</option>
+                  <option value="messenger">Facebook Messenger</option>
+                  <option value="instagram">Instagram DM</option>
+                  <option value="whatsapp">WhatsApp</option>
+                </select>
+              </div>
+              <div>
+                <label class="block text-[11px] text-zinc-500 dark:text-white/55 mb-1">শেষ কথা হয়েছে</label>
+                <select id="cmpFilterTime" onchange="renderCampaignAudience()" class="w-full bg-zinc-50 dark:bg-warm-900 border border-zinc-200 dark:border-white/10 rounded-xl px-2.5 py-2 text-xs">
+                  <option value="all">যেকোনো সময়</option>
+                  <option value="24h">গত ২৪ ঘণ্টা (সরাসরি যাবে ✅)</option>
+                  <option value="1to3d">১–৩ দিন আগে</option>
+                  <option value="3dplus">৩+ দিন আগে</option>
+                </select>
+              </div>
+            </div>
+
+            <div class="border-t border-zinc-200/70 dark:border-white/10 pt-3">
+              <div class="flex items-center justify-between text-[11px] text-zinc-500 mb-2">
+                <span>লিস্ট (টিক দিন কাকে পাঠাবেন)</span>
+                <button onclick="toggleSelectAllCampaign()" class="text-accent-500 font-semibold">সব টিক / সব বাদ</button>
+              </div>
+              <div id="cmpAudienceList" class="max-h-72 overflow-y-auto space-y-1.5 pr-1"></div>
+            </div>
+          </div>
+
+          <!-- Right: Bulk Message Composer + Templates + History -->
+          <div class="lg:col-span-7 space-y-5">
+            <div class="bg-white dark:bg-white/[0.04] border border-zinc-200/80 dark:border-white/10 rounded-2xl p-5 space-y-4">
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <h2 class="font-display text-sm font-bold">২. কী লিখবেন</h2>
+                <div class="flex flex-wrap gap-1.5">
+                  <button onclick="applyCampaignTemplate('pending50')" class="px-2.5 py-1 rounded-lg bg-accent-500/15 text-accent-500 dark:text-accent-400 text-[11px] font-semibold">
+                    ✨ কেনেনি — ৳৫০ ছাড়
+                  </button>
+                  <button onclick="applyCampaignTemplate('repeatVip')" class="px-2.5 py-1 rounded-lg bg-emerald-500/15 text-emerald-500 text-[11px] font-semibold">
+                    🎁 আগের ক্রেতা — নতুন প্রোডাক্ট
+                  </button>
+                </div>
+              </div>
+
+              <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label class="block text-xs text-zinc-500 dark:text-white/55 mb-1">নাম (নিজের মনে রাখার জন্য)</label>
+                  <input id="cmpTitle" type="text" placeholder="যেমন: 0-12m Pending 50 BDT Off" class="w-full bg-zinc-50 dark:bg-white/[0.05] border border-zinc-200 dark:border-white/10 rounded-xl px-3 py-2 text-xs focus:outline-none focus:border-accent-500" />
+                </div>
+                <div>
+                  <label class="block text-xs text-zinc-500 dark:text-white/55 mb-1">সাথে প্রোডাক্টের ছবি</label>
+                  <select id="cmpProductSelect" class="w-full bg-zinc-50 dark:bg-warm-900 border border-zinc-200 dark:border-white/10 rounded-xl px-3 py-2 text-xs">
+                    <option value="">No product photo</option>
+                  </select>
+                </div>
+              </div>
+
+              <div>
+                <label class="block text-xs text-zinc-500 dark:text-white/55 mb-1">মেসেজ — <code>{name}</code> লিখলে কাস্টমারের নাম বসবে (Groq প্রত্যেকের জন্য একটু আলাদা করে লিখবে)</label>
+                <textarea id="cmpMessage" rows="4" placeholder="আসসালামু আলাইকুম {name} ❤️ ..." class="w-full bg-zinc-50 dark:bg-white/[0.05] border border-zinc-200 dark:border-white/10 rounded-xl px-3.5 py-2.5 text-sm focus:outline-none focus:border-accent-500"></textarea>
+              </div>
+
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <div id="cmpReach" class="text-[11px] leading-relaxed flex-1 min-w-[220px]"></div>
+                <button onclick="sendBulkCampaign(this)" class="px-5 py-2.5 rounded-xl bg-accent-500 hover:bg-accent-600 text-white text-xs font-bold shadow-sm transition">
+                  🚀 পাঠান
+                </button>
+              </div>
+            </div>
+
+            <!-- Sent Campaign History -->
+            <div class="bg-white dark:bg-white/[0.04] border border-zinc-200/80 dark:border-white/10 rounded-2xl p-5 space-y-3">
+              <h3 class="font-display text-sm font-bold">আগে যা পাঠানো হয়েছে</h3>
+              <div id="cmpHistoryList" class="space-y-2 text-xs"></div>
+            </div>
+          </div>
+        </div>
+        <h2 class="font-display text-sm font-bold pt-2">আরো টুল</h2>
         <!-- Promo codes · SMS · Community -->
         <div class="grid grid-cols-1 xl:grid-cols-3 gap-5">
           <div class="bg-white dark:bg-white/[0.04] border border-zinc-200/80 dark:border-white/10 rounded-2xl p-5 space-y-3">
@@ -555,112 +662,6 @@
           </div>
         </div>
 
-        <div class="grid grid-cols-1 lg:grid-cols-12 gap-6">
-
-          <!-- Left: Smart Audience Filter & Matched Customers -->
-          <div class="lg:col-span-5 bg-white dark:bg-white/[0.04] border border-zinc-200/80 dark:border-white/10 rounded-2xl p-5 space-y-4">
-            <div class="flex items-center justify-between">
-              <h2 class="font-display text-sm font-bold">1. Smart Customer Filter</h2>
-              <span id="cmpMatchedCount" class="px-2.5 py-0.5 rounded-full text-xs font-bold bg-accent-500/15 text-accent-500">0 Matched</span>
-            </div>
-
-            <div class="grid grid-cols-2 gap-3">
-              <div>
-                <label class="block text-[11px] text-zinc-500 dark:text-white/55 mb-1">Customer Type</label>
-                <select id="cmpFilterType" onchange="renderCampaignAudience()" class="w-full bg-zinc-50 dark:bg-warm-900 border border-zinc-200 dark:border-white/10 rounded-xl px-2.5 py-2 text-xs">
-                  <option value="all">All Customers</option>
-                  <option value="pending">Pending / দাম শুনে চলে গেছে</option>
-                  <option value="buyers">Repeat Buyers (আগে কিনেছে)</option>
-                </select>
-              </div>
-              <div>
-                <label class="block text-[11px] text-zinc-500 dark:text-white/55 mb-1">Baby Age Group (বয়স)</label>
-                <select id="cmpFilterAge" onchange="renderCampaignAudience()" class="w-full bg-zinc-50 dark:bg-warm-900 border border-zinc-200 dark:border-white/10 rounded-xl px-2.5 py-2 text-xs">
-                  <option value="all">All Baby Ages</option>
-                  <option value="0-12m">0–12 Months</option>
-                  <option value="1-3y">1–3 Years</option>
-                  <option value="3-5y">3–5 Years</option>
-                  <option value="5-8y">5–8 Years</option>
-                  <option value="9-12y">9–12 Years</option>
-                </select>
-              </div>
-              <div>
-                <label class="block text-[11px] text-zinc-500 dark:text-white/55 mb-1">Channel</label>
-                <select id="cmpFilterChannel" onchange="renderCampaignAudience()" class="w-full bg-zinc-50 dark:bg-warm-900 border border-zinc-200 dark:border-white/10 rounded-xl px-2.5 py-2 text-xs">
-                  <option value="all">All Channels</option>
-                  <option value="messenger">Facebook Messenger</option>
-                  <option value="instagram">Instagram DM</option>
-                  <option value="whatsapp">WhatsApp</option>
-                </select>
-              </div>
-              <div>
-                <label class="block text-[11px] text-zinc-500 dark:text-white/55 mb-1">Last Contacted</label>
-                <select id="cmpFilterTime" onchange="renderCampaignAudience()" class="w-full bg-zinc-50 dark:bg-warm-900 border border-zinc-200 dark:border-white/10 rounded-xl px-2.5 py-2 text-xs">
-                  <option value="all">All Time</option>
-                  <option value="24h">Last 24 Hours (Free Safe ✅)</option>
-                  <option value="1to3d">1–3 Days Ago</option>
-                  <option value="3dplus">3+ Days Ago</option>
-                </select>
-              </div>
-            </div>
-
-            <div class="border-t border-zinc-200/70 dark:border-white/10 pt-3">
-              <div class="flex items-center justify-between text-[11px] text-zinc-500 mb-2">
-                <span>Matched Audience List</span>
-                <button onclick="toggleSelectAllCampaign()" class="text-accent-500 font-semibold">Select / Unselect All</button>
-              </div>
-              <div id="cmpAudienceList" class="max-h-72 overflow-y-auto space-y-1.5 pr-1"></div>
-            </div>
-          </div>
-
-          <!-- Right: Bulk Message Composer + Templates + History -->
-          <div class="lg:col-span-7 space-y-5">
-            <div class="bg-white dark:bg-white/[0.04] border border-zinc-200/80 dark:border-white/10 rounded-2xl p-5 space-y-4">
-              <div class="flex flex-wrap items-center justify-between gap-2">
-                <h2 class="font-display text-sm font-bold">2. Bulk Offer &amp; Follow-up Composer</h2>
-                <div class="flex flex-wrap gap-1.5">
-                  <button onclick="applyCampaignTemplate('pending50')" class="px-2.5 py-1 rounded-lg bg-accent-500/15 text-accent-500 dark:text-accent-400 text-[11px] font-semibold">
-                    ✨ Pending ৳50 Discount
-                  </button>
-                  <button onclick="applyCampaignTemplate('repeatVip')" class="px-2.5 py-1 rounded-lg bg-emerald-500/15 text-emerald-500 text-[11px] font-semibold">
-                    🎁 Repeat Buyer VIP Launch
-                  </button>
-                </div>
-              </div>
-
-              <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div>
-                  <label class="block text-xs text-zinc-500 dark:text-white/55 mb-1">Campaign Name</label>
-                  <input id="cmpTitle" type="text" placeholder="যেমন: 0-12m Pending 50 BDT Off" class="w-full bg-zinc-50 dark:bg-white/[0.05] border border-zinc-200 dark:border-white/10 rounded-xl px-3 py-2 text-xs focus:outline-none focus:border-accent-500" />
-                </div>
-                <div>
-                  <label class="block text-xs text-zinc-500 dark:text-white/55 mb-1">Attach Product Photo (Optional)</label>
-                  <select id="cmpProductSelect" class="w-full bg-zinc-50 dark:bg-warm-900 border border-zinc-200 dark:border-white/10 rounded-xl px-3 py-2 text-xs">
-                    <option value="">No product photo</option>
-                  </select>
-                </div>
-              </div>
-
-              <div>
-                <label class="block text-xs text-zinc-500 dark:text-white/55 mb-1">Message (Use <code>{name}</code> for customer's real name)</label>
-                <textarea id="cmpMessage" rows="4" placeholder="আসসালামু আলাইকুম {name} ❤️ ..." class="w-full bg-zinc-50 dark:bg-white/[0.05] border border-zinc-200 dark:border-white/10 rounded-xl px-3.5 py-2.5 text-sm focus:outline-none focus:border-accent-500"></textarea>
-              </div>
-
-              <div class="flex flex-wrap items-center justify-between gap-2">
-                <span class="text-[11px] text-zinc-400">Meta Tip: Last 24h Messenger chats deliver 100% free; older chats require Meta Marketing Opt-in.</span>
-                <button onclick="sendBulkCampaign(this)" class="px-5 py-2.5 rounded-xl bg-accent-500 hover:bg-accent-600 text-white text-xs font-bold shadow-sm transition">
-                  🚀 Send Bulk Campaign Now
-                </button>
-              </div>
-            </div>
-
-            <!-- Sent Campaign History -->
-            <div class="bg-white dark:bg-white/[0.04] border border-zinc-200/80 dark:border-white/10 rounded-2xl p-5 space-y-3">
-              <h3 class="font-display text-sm font-bold">Recent Campaign History</h3>
-              <div id="cmpHistoryList" class="space-y-2 text-xs"></div>
-            </div>
-          </div>
-        </div>
       </section>
 
       <!-- ================================================================ -->
@@ -2856,18 +2857,44 @@
       });
     }
 
+    // Can this customer get a message from here right now?
+    function campaignReach(c) {
+      if (c.channel === 'whatsapp') return String(c.senderId || '').includes('@') ? 'now' : 'no';
+      const last = [...(c.history || [])].reverse().find((m) => m.role === 'user');
+      const hrs = last ? (Date.now() - new Date(last.timestamp).getTime()) / 3600e3 : 9999;
+      if (hrs <= 24) return 'now';
+      if (hrs <= 24 * 7) return 'manual';
+      return 'no';
+    }
+    function renderCampaignReach() {
+      const el = document.getElementById('cmpReach');
+      if (!el) return;
+      const sel = (appState.conversations || []).filter((c) => selectedCampaignKeys.has(c.key));
+      if (!sel.length) {
+        el.innerHTML = '<span class="text-zinc-400">বাম পাশ থেকে কাস্টমার টিক দিন।</span>';
+        return;
+      }
+      const now = sel.filter((c) => campaignReach(c) === 'now').length;
+      const manual = sel.filter((c) => campaignReach(c) === 'manual').length;
+      const no = sel.length - now - manual;
+      el.innerHTML =
+        `<div><b class="text-emerald-600">✅ ${now} জন</b> — এখনই যাবে (২৪ ঘণ্টার মধ্যে কথা / WhatsApp; WhatsApp ধীরে ধীরে যায়)</div>` +
+        (manual ? `<div><b class="text-amber-600">⏰ ${manual} জন</b> — যাবে না, ইনবক্সে "🎁 অফার পাঠান" দিয়ে নিজে পাঠান (৭ দিনের মধ্যে)</div>` : '') +
+        (no ? `<div><b class="text-red-500">✕ ${no} জন</b> — ৭ দিন পার, এদের SMS দিন (নিচে "আরো টুল")</div>` : '');
+    }
+
     function renderCampaignAudience() {
       const listEl = document.getElementById('cmpAudienceList');
       if (!listEl) return;
       const matched = getFilteredCampaignAudience();
-      document.getElementById('cmpMatchedCount').textContent = `${matched.length} Matched`;
+      document.getElementById('cmpMatchedCount').textContent = `${matched.length} জন`;
 
       // Populate product photo selector
       const prodSel = document.getElementById('cmpProductSelect');
       if (prodSel) {
         const cur = prodSel.value;
         prodSel.innerHTML =
-          '<option value="">No product photo</option>' +
+          '<option value="">ছবি ছাড়া</option>' +
           (appState.products || [])
             .map((p) => `<option value="${escapeHtml(p.id)}">${escapeHtml(p.name)} (৳${p.askingPrice})</option>`)
             .join('');
@@ -2875,31 +2902,38 @@
       }
 
       if (matched.length === 0) {
-        listEl.innerHTML = '<div class="text-center py-6 text-xs text-zinc-400">No customers match this filter.</div>';
+        listEl.innerHTML = '<div class="text-center py-6 text-xs text-zinc-400">এই ফিল্টারে কেউ নেই।</div>';
       } else {
         listEl.innerHTML = matched
           .map((c) => {
             const checked = selectedCampaignKeys.has(c.key);
             const ageLabel = c.babyAgeGroup ? `<span class="px-1.5 py-0.5 rounded bg-accent-500/15 text-accent-500 text-[10px]">${escapeHtml(c.babyAgeGroup)}</span>` : '';
             const buyerLabel = c.hasConfirmedOrder || c.tag === 'sold'
-              ? '<span class="px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-500 text-[10px]">Buyer</span>'
-              : '<span class="px-1.5 py-0.5 rounded bg-zinc-200 dark:bg-white/10 text-[10px]">Pending</span>';
+              ? '<span class="px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-500 text-[10px]">কিনেছে</span>'
+              : '<span class="px-1.5 py-0.5 rounded bg-zinc-200 dark:bg-white/10 text-[10px]">কেনেনি</span>';
+            const r = campaignReach(c);
+            const reachLabel = r === 'now'
+              ? '<span class="px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-600 text-[10px]">✅ যাবে</span>'
+              : r === 'manual'
+              ? '<span class="px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-600 text-[10px]">⏰ নিজে পাঠান</span>'
+              : '<span class="px-1.5 py-0.5 rounded bg-red-500/15 text-red-500 text-[10px]">✕ SMS দিন</span>';
             return `
               <label class="flex items-center gap-2.5 p-2 rounded-xl border border-zinc-200/70 dark:border-white/10 hover:bg-zinc-50 dark:hover:bg-white/[0.03] cursor-pointer">
                 <input type="checkbox" ${checked ? 'checked' : ''} onchange="toggleCampaignRecipient('${escapeHtml(c.key)}', this.checked)" class="rounded accent-accent-500" />
                 <div class="min-w-0 flex-1">
                   <div class="text-xs font-semibold truncate">${escapeHtml(c.customerName)}</div>
-                  <div class="flex items-center gap-1.5 mt-0.5">${buyerLabel}${ageLabel}<span class="text-[10px] text-zinc-400 uppercase">${escapeHtml(c.channel)}</span></div>
+                  <div class="flex items-center gap-1.5 mt-0.5">${reachLabel}${buyerLabel}${ageLabel}<span class="text-[10px] text-zinc-400">${escapeHtml((CH_META[c.channel] || {}).name || c.channel)}</span></div>
                 </div>
               </label>`;
           })
           .join('');
       }
 
+      renderCampaignReach();
       const histEl = document.getElementById('cmpHistoryList');
       const hist = appState.campaigns || [];
       histEl.innerHTML = hist.length === 0
-        ? '<div class="text-zinc-400">No campaigns sent yet.</div>'
+        ? '<div class="text-zinc-400">এখনো কিছু পাঠানো হয়নি।</div>'
         : hist
             .map(
               (h) => `
@@ -2920,6 +2954,7 @@
     function toggleCampaignRecipient(key, isChecked) {
       if (isChecked) selectedCampaignKeys.add(key);
       else selectedCampaignKeys.delete(key);
+      renderCampaignReach();
     }
 
     function toggleSelectAllCampaign() {
@@ -2943,14 +2978,19 @@
     }
 
     async function sendBulkCampaign(btn) {
-      const keys = Array.from(selectedCampaignKeys);
-      const title = document.getElementById('cmpTitle').value.trim() || 'Retargeting Campaign';
+      const allKeys = Array.from(selectedCampaignKeys);
+      const keys = allKeys.filter((k) => {
+        const c = (appState.conversations || []).find((x) => x.key === k);
+        return c && campaignReach(c) === 'now';
+      });
+      const title = document.getElementById('cmpTitle').value.trim() || 'ক্যাম্পেইন';
       const messageTemplate = document.getElementById('cmpMessage').value.trim();
       const productId = document.getElementById('cmpProductSelect').value;
 
-      if (keys.length === 0) return showToast('আগে বাম পাশ থেকে অন্তত ১ জন কাস্টমার সিলেক্ট করুন', 'error');
+      if (allKeys.length === 0) return showToast('আগে বাম পাশ থেকে অন্তত ১ জন কাস্টমার টিক দিন', 'error');
+      if (keys.length === 0) return showToast('টিক দেওয়াদের কাউকেই এখান থেকে পাঠানো যাবে না (২৪ ঘণ্টা পার)। SMS বা "অফার পাঠান" ব্যবহার করুন।', 'error');
       if (!messageTemplate) return showToast('ক্যাম্পেইনের মেসেজ লিখুন', 'error');
-      if (!confirm(`Send this campaign to ${keys.length} selected customer(s)?`)) return;
+      if (!confirm(`${keys.length} জনকে পাঠানো হবে${allKeys.length > keys.length ? ` (বাকি ${allKeys.length - keys.length} জন বাদ — ২৪ ঘণ্টা পার)` : ''}। পাঠাবেন?`)) return;
 
       const orig = btn.textContent;
       btn.disabled = true;
@@ -2963,7 +3003,7 @@
         });
         const data = await res.json();
         if (!res.ok || !data.success) throw new Error(data.error || 'Campaign failed');
-        showToast(`Campaign complete! Sent: ${data.record.sent}, Failed: ${data.record.failed}`);
+        showToast(`পাঠানো হয়েছে: ${data.record.sent}${data.waQueued ? ` · WhatsApp-এ ${data.waQueued} জনকে ধীরে ধীরে যাচ্ছে` : ''}${data.record.failed ? ` · ব্যর্থ: ${data.record.failed}` : ''}`);
         selectedCampaignKeys.clear();
         await loadState(true);
       } catch (err) {
