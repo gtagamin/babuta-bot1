@@ -2494,7 +2494,18 @@
         if (hr) hr.checked = true;
       }
       const hint = document.getElementById('composerHint');
-      if (hint) hint.classList.toggle('hidden', isTest);
+      if (hint) {
+        hint.classList.toggle('hidden', isTest);
+        const lastCust = [...(conv.history || [])].reverse().find((m) => m.role === 'user');
+        const hrs = lastCust ? (Date.now() - new Date(lastCust.timestamp).getTime()) / 3600e3 : 999;
+        if ((conv.channel === 'messenger' || conv.channel === 'instagram') && hrs > 24) {
+          hint.innerHTML = `⏰ এই কাস্টমার ${Math.floor(hrs / 24)} দিন আগে শেষ মেসেজ দিয়েছেন। Meta-র নিয়মে ২৪ ঘণ্টা পার হলে এখান থেকে উত্তর যায় না — <a href="https://business.facebook.com/latest/inbox/all" target="_blank" class="underline font-semibold text-accent-500">Meta Business Suite ইনবক্স থেকে উত্তর দিন</a> (ওখানে ৭ দিন পর্যন্ত যায়)।`;
+          hint.className = 'text-[11px] text-amber-600 dark:text-amber-400';
+        } else {
+          hint.innerHTML = '✍️ আপনি যা লিখবেন তা সরাসরি কাস্টমারের কাছে যাবে।';
+          hint.className = 'text-[11px] text-zinc-500 dark:text-white/50';
+        }
+      }
       if (isUnread(conv)) { markConvSeen(conv.key); }
 
       const btnPin = document.getElementById('btnPinConv');
@@ -2779,6 +2790,8 @@
           if (!res.ok || !data.success) throw new Error(data.error || 'Reply failed');
           input.value = '';
           if (data.delivered) showToast('কাস্টমারের কাছে পাঠানো হয়েছে ✓');
+          else if (/outside the allowed window/i.test(data.deliveryError || ''))
+            showToast('২৪ ঘণ্টা পার হয়ে গেছে — Meta এখান থেকে পাঠাতে দেয় না। Meta Business Suite ইনবক্স থেকে উত্তর দিন।', 'error');
           else showToast('পাঠানো যায়নি: ' + (data.deliveryError || 'অজানা সমস্যা'), 'error');
         } else {
           const senderId = conv ? conv.senderId : 'dashboard-tester';
