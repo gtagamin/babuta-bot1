@@ -1995,13 +1995,16 @@ async function classifyComment(text) {
   const t = String(text || '').trim();
   if (!t) return 'other';
   if (isNegativeOrAbusiveText(t)) return 'negative';
+  // Common buying shorthands: "pp", "price?", "dam koto", "ib", "inbox", "details", "order", "size"…
+  if (/^\s*(pp+|p\.p|price|prc|dam|daam|koto|কত|দাম|ib|inbox|ইনবক্স|details?|ডিটেইলস|order|অর্ডার|size|সাইজ)\b/i.test(t) || /(pp\b|price|প্রাইস|দাম|dam koto|daam koto|koto taka|কত টাকা|inbox|ইনবক্স|details|অর্ডার|order|available|আছে\?)/i.test(t))
+    return 'buy';
   if (getGroqKeys().length) {
     try {
       const out = await withTimeout(
         callGroqFallback(
           'You classify Facebook comments on posts of BABUTA, a Bangladeshi baby-products shop. Comments may be Bengali, Banglish or English. ' +
             'Reply ONLY as JSON {"type":"buy"|"negative"|"other"}. ' +
-            'buy = asks price/details/size/delivery, wants to order, says "inbox"/"dam koto"/"price", or tags a friend. ' +
+            'buy = asks price/details/size/delivery, wants to order, says "pp" (means price please)/"inbox"/"ib"/"dam koto"/"price", or tags a friend. Very short comments (1-3 words) that are not negative are usually buy. ' +
             'negative = any complaint, doubt, scam/fake claim, bad experience, delivery problem, anger, rudeness or sarcasm. ' +
             'other = praise, emoji only, greetings, unrelated. If unsure between buy and negative, choose negative.',
           t.slice(0, 500)
@@ -4628,6 +4631,7 @@ async function syncFacebookCommentsInternal() {
         privateMessages: [],
       };
       db.comments.push(newRec);
+      existingMap.set(newRec.id, newRec);
       added++;
 
       // Fully automate BRAND-NEW comments (within last 10 mins) even if webhook was missed or app is in Dev Mode!
