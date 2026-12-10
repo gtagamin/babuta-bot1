@@ -1987,16 +1987,46 @@ async function handleMessengerEvent(event) {
   }
 }
 
+// Decide whether the bot should answer a comment at all.
+// 'buy'      → price/details/order question or interest (incl. tagging a friend) → bot replies
+// 'negative' → complaint, doubt, abuse, angry → owner replies himself
+// 'other'    → praise, emoji, unrelated → leave it
+async function classifyComment(text) {
+  const t = String(text || '').trim();
+  if (!t) return 'other';
+  if (isNegativeOrAbusiveText(t)) return 'negative';
+  if (getGroqKeys().length) {
+    try {
+      const out = await withTimeout(
+        callGroqFallback(
+          'You classify Facebook comments on posts of BABUTA, a Bangladeshi baby-products shop. Comments may be Bengali, Banglish or English. ' +
+            'Reply ONLY as JSON {"type":"buy"|"negative"|"other"}. ' +
+            'buy = asks price/details/size/delivery, wants to order, says "inbox"/"dam koto"/"price", or tags a friend. ' +
+            'negative = any complaint, doubt, scam/fake claim, bad experience, delivery problem, anger, rudeness or sarcasm. ' +
+            'other = praise, emoji only, greetings, unrelated. If unsure between buy and negative, choose negative.',
+          t.slice(0, 500)
+        ),
+        12000
+      );
+      const type = parseJsonSafely(out || '')?.type;
+      if (['buy', 'negative', 'other'].includes(type)) return type;
+    } catch (_) {}
+  }
+  return 'buy';
+}
+
 async function autoProcessNewComment(commentRecord) {
   if (!commentRecord || !commentRecord.id || !commentRecord.message) return;
   if (commentRecord.autoProcessed) return;
   commentRecord.autoProcessed = true;
 
-  // 1. Brand Protection: Negative / Abusive comment -> Auto-Hide + Instant Telegram Alert!
-  if (isNegativeOrAbusiveText(commentRecord.message)) {
+  // 1. Negative comments: the bot never answers them — the owner replies himself.
+  const kind = await classifyComment(commentRecord.message);
+  commentRecord.kind = kind;
+  if (kind === 'negative') {
     commentRecord.isNegative = true;
     let hidden = false;
-    if (db.settings.autoHideNegativeComments !== false && !commentRecord.hidden) {
+    if (db.settings.autoHideNegativeComments !== false && !commentRecord.hidden && isNegativeOrAbusiveText(commentRecord.message)) {
       hidden = await hideFacebookComment(commentRecord.id);
       if (hidden) commentRecord.hidden = true;
     }
@@ -2005,8 +2035,13 @@ async function autoProcessNewComment(commentRecord) {
       title: `🛡️ পেজ পোস্টে নেগেটিভ কমেন্ট (${commentRecord.senderName})${hidden ? ' [Auto-Hidden]' : ''}`,
       body: `কমেন্ট: "${String(commentRecord.message).slice(0, 180)}"`,
     }).catch(() => {});
+    commentRecord.needsOwner = true;
     saveData();
-    if (hidden) return;
+    return;
+  }
+  if (kind === 'other') {
+    saveData();
+    return;
   }
 
   if (!db.settings.commentReplyEnabled) {
