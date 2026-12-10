@@ -690,6 +690,65 @@ async function sendOrderToSteadfast(order) {
 // GEMINI 2.5 FLASH AI ENGINE (SALES + BARGAINING + VISION + ORDER CAPTURE)
 // ============================================================================
 
+// ---- Promo codes ---------------------------------------------------------------
+// db.promoCodes: [{ code, type: 'flat'|'percent', amount, expiresAt, onlyBuyers, active, uses, note }]
+function activePromoCodes() {
+  const now = Date.now();
+  return (db.promoCodes || []).filter((p) => p.active !== false && (!p.expiresAt || new Date(p.expiresAt).getTime() > now));
+}
+
+function customerHasBought(senderId, phone) {
+  const ph = normalizeBdPhone(phone || '');
+  return (db.orders || []).some(
+    (o) => o.status !== 'Cancelled' && ((senderId && o.senderId === senderId) || (ph && normalizeBdPhone(o.phone) === ph))
+  );
+}
+
+// Finds a valid promo code the customer typed in this conversation (recent messages).
+function findPromoForSession(session, phone) {
+  const codes = activePromoCodes();
+  if (!codes.length || !session) return null;
+  const text = (session.history || [])
+    .filter((h) => h.role === 'user')
+    .slice(-25)
+    .map((h) => String(h.text || ''))
+    .join(' ')
+    .toUpperCase();
+  for (const p of codes) {
+    const code = String(p.code || '').toUpperCase();
+    if (!code || !new RegExp(`(^|[^A-Z0-9])${code.replace(/[^A-Z0-9]/g, '')}([^A-Z0-9]|$)`).test(text)) continue;
+    if (p.onlyBuyers && !customerHasBought(session.senderId, phone)) continue;
+    return p;
+  }
+  return null;
+}
+
+function promoAndCommunityText() {
+  let out = '';
+  const codes = activePromoCodes();
+  if (codes.length) {
+    out +=
+      '\n\nACTIVE PROMO CODES (only apply when the customer types the code):\n' +
+      codes
+        .map((p) => {
+          const off = p.type === 'percent' ? `${p.amount}% off the product price` : `${p.amount} BDT off`;
+          const until = p.expiresAt ? ` valid until ${new Date(p.expiresAt).toISOString().slice(0, 10)}` : '';
+          const who = p.onlyBuyers ? ' — ONLY for customers who bought from BABUTA before (if not a previous buyer, politely say this code is for existing customers)' : '';
+          return `- ${String(p.code).toUpperCase()}: ${off}${until}${who}`;
+        })
+        .join('\n') +
+      '\nWhen a valid code is given, confirm the discount and show the reduced total (product price minus discount, plus delivery). Never invent other codes or discounts.';
+  }
+  const link = String(db.settings.communityLink || '').trim();
+  if (link) {
+    out +=
+      `\n\nCOMMUNITY: After an order is confirmed (only then), warmly invite the customer to join the BABUTA parents' WhatsApp community: ${link} — ` +
+      'there they can see honest reviews from other parents, share their own review after using the product, talk with other moms and dads who bought, and get future offers first. Mention it once, briefly.';
+  }
+  return out;
+}
+
+
 function buildSystemInstruction() {
   const dhakaFee = Number(db.settings.dhakaDeliveryCharge) || 70;
   const outsideFee = Number(db.settings.outsideDhakaDeliveryCharge) || 130;
@@ -761,7 +820,7 @@ function buildSystemInstruction() {
         .join('\n')
     : '';
 
-  return `You are the official AI Sales & Customer Support Assistant for "BABUTA", a beloved Bangladeshi baby products brand.${trainingText}${contentTrainingText}${customNotes}
+  return `You are the official AI Sales & Customer Support Assistant for "BABUTA", a beloved Bangladeshi baby products brand.${trainingText}${contentTrainingText}${customNotes}${promoAndCommunityText()}
 
 === BRAND TONE, FORMATTING & EMOJI RULES (VERY IMPORTANT!) ===
 1. Match the customer's language naturally:
@@ -1315,7 +1374,15 @@ async function handleAiAction(aiResult, channel, senderId) {
       ? Number(db.settings.dhakaDeliveryCharge) || 70
       : Number(db.settings.outsideDhakaDeliveryCharge) || 130;
 
-    const totalCod = unitPrice * qty + deliveryCharge;
+    let totalCod = unitPrice * qty + deliveryCharge;
+    const promo = findPromoForSession(session, normalizeBdPhone(od.phone) || od.phone || '');
+    let promoDiscount = 0;
+    if (promo) {
+      promoDiscount = promo.type === 'percent' ? Math.round((unitPrice * qty * promo.amount) / 100) : Number(promo.amount) || 0;
+      promoDiscount = Math.min(promoDiscount, unitPrice * qty);
+      totalCod -= promoDiscount;
+      promo.uses = (promo.uses || 0) + 1;
+    }
 
     const newOrder = {
       id: generateOrderId(),
@@ -1338,6 +1405,8 @@ async function handleAiAction(aiResult, channel, senderId) {
       steadfastTrackingCode: null,
       steadfastStatus: null,
       note: od.note || '',
+      promoCode: promo ? promo.code : '',
+      promoDiscount,
     };
 
     db.orders.unshift(newOrder);
@@ -2809,6 +2878,8 @@ app.get('/api/state', (req, res) => {
     callLogs: db.callLogs || [],
     notifications: db.notifications || [],
     campaigns: db.campaigns || [],
+    promoCodes: db.promoCodes || [],
+    smsAudience: smsAudienceCounts(),
     trainedContent: db.trainedContent || [],
     comments: db.comments || [],
     activityLog: db.activityLog || [],
@@ -2936,6 +3007,132 @@ async function runWaCampaignQueue() {
     waCampaignRunning = false;
   }
 }
+
+// ---- Promo code API ----
+app.post('/api/promos', (req, res) => {
+  const b = req.body || {};
+  const code = String(b.code || '').trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
+  const amount = Number(b.amount) || 0;
+  if (!code || amount <= 0) return res.status(400).json({ success: false, error: 'কোড আর ছাড়ের পরিমাণ দিন।' });
+  if (!Array.isArray(db.promoCodes)) db.promoCodes = [];
+  const days = Number(b.days) || 0;
+  const existing = db.promoCodes.find((p) => p.code === code);
+  const promo = {
+    code,
+    type: b.type === 'percent' ? 'percent' : 'flat',
+    amount,
+    expiresAt: days > 0 ? new Date(Date.now() + days * 86400000).toISOString() : b.expiresAt || '',
+    onlyBuyers: Boolean(b.onlyBuyers),
+    active: b.active !== false,
+    uses: existing ? existing.uses || 0 : 0,
+    note: String(b.note || ''),
+    createdAt: existing ? existing.createdAt : new Date().toISOString(),
+  };
+  if (existing) Object.assign(existing, promo);
+  else db.promoCodes.unshift(promo);
+  saveData();
+  res.json({ success: true, promo });
+});
+
+app.delete('/api/promos/:code', (req, res) => {
+  const code = String(req.params.code || '').toUpperCase();
+  db.promoCodes = (db.promoCodes || []).filter((p) => p.code !== code);
+  saveData();
+  res.json({ success: true });
+});
+
+// ---- SMS campaign (BulkSMSBD) ----
+function smsAudiencePhones(audience) {
+  const map = new Map(); // phone -> name
+  for (const o of db.orders || []) {
+    if (o.status === 'Cancelled') continue;
+    const ph = normalizeBdPhone(o.phone);
+    if (ph) map.set(ph, o.customerName || '');
+  }
+  if (audience === 'all') {
+    for (const s of Object.values(db.sessions || {})) {
+      const ph = normalizeBdPhone(s.waPhone || s.phone || '');
+      if (ph && !map.has(ph)) map.set(ph, s.customerName || '');
+    }
+  }
+  return [...map.entries()];
+}
+
+function smsAudienceCounts() {
+  return { buyers: smsAudiencePhones('buyers').length, all: smsAudiencePhones('all').length };
+}
+
+app.post('/api/campaigns/sms', async (req, res) => {
+  const { message = '', audience = 'buyers', test = '' } = req.body || {};
+  const text = String(message).trim();
+  if (!text) return res.status(400).json({ success: false, error: 'মেসেজ লিখুন।' });
+  const smsKey = getEffectiveKey('smsApiKey', 'SMS_API_KEY');
+  if (!smsKey) return res.status(400).json({ success: false, error: 'SMS কোম্পানির API key বসানো নেই (Render → SMS_API_KEY)।' });
+  const senderId = (db.settings.smsSenderId || process.env.SMS_SENDER_ID || '').trim();
+
+  const list = test ? [[normalizeBdPhone(test), '']] : smsAudiencePhones(audience === 'all' ? 'all' : 'buyers');
+  if (!list.length || !list[0][0]) return res.status(400).json({ success: false, error: 'কোনো ফোন নম্বর পাওয়া যায়নি।' });
+
+  let sent = 0;
+  let failed = 0;
+  let lastError = '';
+  for (let i = 0; i < list.length; i += 50) {
+    const batch = list.slice(i, i + 50).map(([ph]) => '88' + ph).join(',');
+    try {
+      const r = await axios.get('http://bulksmsbd.net/api/smsapi', {
+        params: { api_key: smsKey, type: 'text', number: batch, senderid: senderId, message: text },
+        timeout: 20000,
+      });
+      const code = Number(r.data?.response_code ?? r.data?.code ?? 202);
+      if (code === 202 || code === 200) sent += list.slice(i, i + 50).length;
+      else {
+        failed += list.slice(i, i + 50).length;
+        lastError = r.data?.error_message || r.data?.success_message || JSON.stringify(r.data).slice(0, 120);
+      }
+    } catch (err) {
+      failed += list.slice(i, i + 50).length;
+      lastError = err.message;
+    }
+  }
+  if (!Array.isArray(db.campaigns)) db.campaigns = [];
+  db.campaigns.unshift({
+    id: `SMS-${crypto.randomInt(1000, 9999)}`,
+    title: test ? 'SMS টেস্ট' : `SMS (${audience === 'all' ? 'সব কাস্টমার' : 'আগের ক্রেতা'})`,
+    sentAt: new Date().toISOString(),
+    targeted: list.length,
+    sent,
+    failed,
+    messagePreview: text.slice(0, 140),
+  });
+  saveData();
+  res.json({ success: true, sent, failed, error: lastError });
+});
+
+// ---- Owner's one-click offer for a chat ----
+app.post('/api/inbox/offer-text', (req, res) => {
+  const { key, productId = '', promoCode = '' } = req.body || {};
+  const session = db.sessions[key];
+  if (!session) return res.status(404).json({ success: false, error: 'Conversation not found.' });
+  const name = String(session.customerName || '').split(' ')[0] || 'আপু/ভাইয়া';
+  const prod = db.products.find((p) => p.id === productId) || db.products.find((p) => p.name === session.interestedProduct) || db.products[0];
+  const promo = promoCode ? activePromoCodes().find((p) => p.code === String(promoCode).toUpperCase()) : null;
+  const tpl =
+    String(db.settings.offerTemplate || '').trim() ||
+    'আসসালামু আলাইকুম {name} ❤️ আপনি {product} দেখেছিলেন। আপনার জন্য একটা বিশেষ অফার: {offer} 🎁 অর্ডার করতে শুধু নাম, ফোন নম্বর আর ঠিকানা দিন। ডেলিভারি ম্যানের সামনে চেক করে টাকা দিবেন।';
+  const offer = promo
+    ? `কোড ${promo.code} লিখলে ${promo.type === 'percent' ? promo.amount + '%' : promo.amount + ' টাকা'} ছাড়`
+    : 'এই সপ্তাহে বিশেষ দাম';
+  const text = tpl
+    .replace(/\{name\}/gi, name)
+    .replace(/\{product\}/gi, prod ? prod.name : 'আমাদের প্রোডাক্ট')
+    .replace(/\{price\}/gi, prod ? String(prod.askingPrice) : '')
+    .replace(/\{offer\}/gi, offer)
+    .replace(/\{code\}/gi, promo ? promo.code : '');
+  const images = prod ? getProductImagesToSend([prod.id]).map((u) => resolvePublicImageUrl(u)).filter((u) => /^https?:/.test(u)).slice(0, 2) : [];
+  const lastCust = [...(session.history || [])].reverse().find((h) => h.role === 'user');
+  const hoursSince = lastCust ? (Date.now() - new Date(lastCust.timestamp).getTime()) / 3600000 : 9999;
+  res.json({ success: true, text, images, channel: session.channel, hoursSince });
+});
 
 app.post('/api/campaigns/send', async (req, res) => {
   const { title = 'Retargeting Campaign', recipientKeys = [], messageTemplate = '', productId = '' } = req.body || {};
@@ -3138,7 +3335,7 @@ app.delete('/api/training/:id', (req, res) => {
 
 // Human manual reply from Live Inbox
 app.post('/api/inbox/reply', async (req, res) => {
-  const { key, message } = req.body || {};
+  const { key, message, images = [] } = req.body || {};
   if (!key || !message) {
     return res.status(400).json({ success: false, error: 'Conversation key and message are required.' });
   }
@@ -3172,11 +3369,24 @@ app.post('/api/inbox/reply', async (req, res) => {
         delivered = true;
       }
     }
+    // Optional product photos with the owner's message
+    if (delivered && Array.isArray(images) && images.length) {
+      for (const url of images.filter((u) => /^https?:\/\//i.test(String(u))).slice(0, 3)) {
+        if (session.channel === 'messenger') {
+          const token = getEffectiveKey('fbPageToken', 'FB_PAGE_TOKEN');
+          await sendWithThreadControl(session.senderId, { attachment: { type: 'image', payload: { url, is_reusable: true } } }, token, { platform: 'messenger' });
+        } else if (session.channel === 'instagram') {
+          await sendInstagramMessage(session.senderId, null, url);
+        } else if (session.channel === 'whatsapp') {
+          await sendWhatsAppMessage(session.senderId, '', url);
+        }
+      }
+    }
   } catch (err) {
     deliveryError = err.response?.data?.error?.message || err.message;
   }
 
-  appendSessionHistory(session, 'model', message, { senderType: 'human' });
+  appendSessionHistory(session, 'model', message, { senderType: 'human', imageUrl: (Array.isArray(images) && images[0]) || null });
   addChatLog({
     channel: session.channel,
     senderId: session.senderId,
@@ -3403,6 +3613,8 @@ app.post('/api/settings', async (req, res) => {
     'vapiPhoneNumberId',
     'appSecret',
     'geminiSaveModeAt',
+    'communityLink',
+    'offerTemplate',
   ];
 
   for (const key of allowedKeys) {

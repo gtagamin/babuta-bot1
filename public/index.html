@@ -58,6 +58,21 @@
     </div>
   </div>
 
+  <!-- One-click offer modal -->
+  <div id="offerModal" class="hidden fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
+    <div class="w-full max-w-md bg-white dark:bg-warm-900 border border-zinc-200 dark:border-white/10 rounded-2xl p-5 space-y-3">
+      <div class="flex items-center justify-between"><h3 class="font-display text-sm font-bold">🎁 অফার পাঠান</h3><button onclick="closeOffer()" class="text-zinc-400 text-lg">✕</button></div>
+      <div class="grid grid-cols-2 gap-2">
+        <select id="offerProduct" onchange="refreshOffer()" class="bg-zinc-50 dark:bg-white/[0.05] border border-zinc-200 dark:border-white/10 rounded-xl px-2 py-2 text-xs"></select>
+        <select id="offerPromo" onchange="refreshOffer()" class="bg-zinc-50 dark:bg-white/[0.05] border border-zinc-200 dark:border-white/10 rounded-xl px-2 py-2 text-xs"></select>
+      </div>
+      <textarea id="offerText" rows="6" class="w-full bg-zinc-50 dark:bg-white/[0.05] border border-zinc-200 dark:border-white/10 rounded-xl px-3 py-2 text-sm"></textarea>
+      <div id="offerImgs" class="flex gap-2"></div>
+      <div id="offerNote" class="text-[11px]"></div>
+      <button id="offerSendBtn" onclick="sendOffer(this)" class="w-full py-2.5 rounded-xl bg-accent-500 hover:bg-accent-600 text-white text-sm font-semibold">পাঠান</button>
+    </div>
+  </div>
+
   <!-- Toast -->
   <div id="toast" class="fixed bottom-5 right-5 z-50 hidden max-w-sm px-4 py-3 rounded-2xl shadow-2xl border text-xs font-medium transition-all"></div>
 
@@ -391,6 +406,7 @@
               </div>
 
               <div id="activeChatControls" class="hidden flex-wrap items-center gap-1.5">
+                <button onclick="openOffer()" class="px-2.5 py-1.5 rounded-lg bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-600 dark:text-emerald-400 text-xs font-semibold transition">🎁 অফার পাঠান</button>
                 <button id="btnSummarizeChat" onclick="summarizeActiveChat(this)" class="px-2.5 py-1.5 rounded-lg bg-accent-500/15 hover:bg-accent-500/25 text-accent-600 dark:text-accent-400 text-xs font-semibold transition">
                   ✨ Summarize
                 </button>
@@ -496,6 +512,49 @@
       <!-- TAB 1B: CUSTOMER SEGMENTATION & BULK RETARGETING CAMPAIGNS       -->
       <!-- ================================================================ -->
       <section id="tab-campaigns" class="tab-panel hidden space-y-5">
+        <!-- Promo codes · SMS · Community -->
+        <div class="grid grid-cols-1 xl:grid-cols-3 gap-5">
+          <div class="bg-white dark:bg-white/[0.04] border border-zinc-200/80 dark:border-white/10 rounded-2xl p-5 space-y-3">
+            <h3 class="font-display text-sm font-bold">🎟️ প্রোমো কোড</h3>
+            <p class="text-[11px] text-zinc-500 dark:text-white/50">কাস্টমার কোডটা লিখলে বট নিজেই ছাড় দিয়ে অর্ডারের দাম কমাবে।</p>
+            <div class="grid grid-cols-2 gap-2">
+              <input id="promoCode" placeholder="কোড (যেমন NEW50)" class="col-span-2 bg-zinc-50 dark:bg-white/[0.05] border border-zinc-200 dark:border-white/10 rounded-xl px-3 py-2 text-xs font-mono uppercase" />
+              <input id="promoAmount" type="number" min="1" placeholder="ছাড় (৳)" class="bg-zinc-50 dark:bg-white/[0.05] border border-zinc-200 dark:border-white/10 rounded-xl px-3 py-2 text-xs" />
+              <select id="promoType" class="bg-zinc-50 dark:bg-white/[0.05] border border-zinc-200 dark:border-white/10 rounded-xl px-2 py-2 text-xs"><option value="flat">টাকা ছাড়</option><option value="percent">% ছাড়</option></select>
+              <input id="promoDays" type="number" min="0" value="7" placeholder="কত দিন" class="bg-zinc-50 dark:bg-white/[0.05] border border-zinc-200 dark:border-white/10 rounded-xl px-3 py-2 text-xs" />
+              <label class="flex items-center gap-1.5 text-[11px]"><input id="promoBuyers" type="checkbox" class="accent-accent-500" /> শুধু আগের ক্রেতা</label>
+            </div>
+            <button onclick="savePromo(this)" class="w-full py-2 rounded-xl bg-accent-500 hover:bg-accent-600 text-white text-xs font-semibold">কোড বানান</button>
+            <div id="promoList" class="space-y-1.5"></div>
+          </div>
+
+          <div class="bg-white dark:bg-white/[0.04] border border-zinc-200/80 dark:border-white/10 rounded-2xl p-5 space-y-3">
+            <h3 class="font-display text-sm font-bold">📱 ফোনে SMS পাঠান</h3>
+            <p class="text-[11px] text-zinc-500 dark:text-white/50">অর্ডারের ফোন নম্বরে SMS যাবে (BulkSMSBD)। ইংরেজি/Banglish-এ লিখলে খরচ কম — বাংলায় একটা SMS-এ ৭০ অক্ষর, ইংরেজিতে ১৬০।</p>
+            <select id="smsAudience" onchange="updateSmsInfo()" class="w-full bg-zinc-50 dark:bg-white/[0.05] border border-zinc-200 dark:border-white/10 rounded-xl px-2 py-2 text-xs">
+              <option value="buyers">আগের ক্রেতারা</option>
+              <option value="all">সব কাস্টমার (যাদের নম্বর আছে)</option>
+            </select>
+            <textarea id="smsText" rows="4" oninput="updateSmsInfo()" placeholder="যেমন: BABUTA notun collection eseche! Code NEW50 dile 50tk chhar. Dekhun: fb.com/..." class="w-full bg-zinc-50 dark:bg-white/[0.05] border border-zinc-200 dark:border-white/10 rounded-xl px-3 py-2 text-xs"></textarea>
+            <div id="smsInfo" class="text-[11px] text-zinc-500 dark:text-white/55"></div>
+            <div class="flex gap-2">
+              <input id="smsTestNum" placeholder="টেস্ট নম্বর 01…" class="flex-1 bg-zinc-50 dark:bg-white/[0.05] border border-zinc-200 dark:border-white/10 rounded-xl px-3 py-2 text-xs" />
+              <button onclick="sendSms(this, true)" class="px-3 py-2 rounded-xl border border-zinc-200 dark:border-white/15 text-xs font-semibold">টেস্ট</button>
+            </div>
+            <button onclick="sendSms(this, false)" class="w-full py-2 rounded-xl bg-accent-500 hover:bg-accent-600 text-white text-xs font-semibold">সবাইকে SMS পাঠান</button>
+          </div>
+
+          <div class="bg-white dark:bg-white/[0.04] border border-zinc-200/80 dark:border-white/10 rounded-2xl p-5 space-y-3">
+            <h3 class="font-display text-sm font-bold">👨‍👩‍👧 WhatsApp কমিউনিটি</h3>
+            <p class="text-[11px] text-zinc-500 dark:text-white/50">লিংক দিলে অর্ডার কনফার্ম হওয়ার পর বট কাস্টমারকে কমিউনিটিতে যোগ দিতে বলবে — রিভিউ দেখা/দেওয়া, অন্য বাবা-মায়ের সাথে কথা, আগে অফার পাওয়া।</p>
+            <input id="communityLinkInput" placeholder="https://chat.whatsapp.com/..." class="w-full bg-zinc-50 dark:bg-white/[0.05] border border-zinc-200 dark:border-white/10 rounded-xl px-3 py-2 text-xs font-mono" />
+            <h3 class="font-display text-sm font-bold pt-2">🎁 অফার মেসেজের লেখা</h3>
+            <p class="text-[11px] text-zinc-500 dark:text-white/50">ইনবক্সের "অফার পাঠান" বাটনে এটা ব্যবহার হবে। {name} {product} {offer} {code} বসানো যাবে।</p>
+            <textarea id="offerTemplateInput" rows="3" class="w-full bg-zinc-50 dark:bg-white/[0.05] border border-zinc-200 dark:border-white/10 rounded-xl px-3 py-2 text-xs"></textarea>
+            <button onclick="saveCommunity(this)" class="w-full py-2 rounded-xl bg-accent-500 hover:bg-accent-600 text-white text-xs font-semibold">সেভ</button>
+          </div>
+        </div>
+
         <div class="grid grid-cols-1 lg:grid-cols-12 gap-6">
 
           <!-- Left: Smart Audience Filter & Matched Customers -->
@@ -1553,6 +1612,172 @@
         showToast('সেভ হয়নি', 'error');
       }
     }
+    // ---- Promo codes / SMS / community ----
+    function renderPromoAndSms() {
+      const list = document.getElementById('promoList');
+      if (list) {
+        const codes = appState.promoCodes || [];
+        list.innerHTML = codes.length
+          ? codes
+              .map((p) => {
+                const expired = p.expiresAt && new Date(p.expiresAt).getTime() < Date.now();
+                return `<div class="flex items-center justify-between gap-2 px-3 py-2 rounded-xl border border-zinc-200/80 dark:border-white/10 text-xs ${expired ? 'opacity-50' : ''}">
+                  <div><b class="font-mono">${escapeHtml(p.code)}</b> — ${p.type === 'percent' ? p.amount + '%' : '৳' + p.amount} ছাড়${p.onlyBuyers ? ' · আগের ক্রেতা' : ''}
+                  <div class="text-[10px] text-zinc-500">${p.expiresAt ? (expired ? 'মেয়াদ শেষ' : 'শেষ: ' + new Date(p.expiresAt).toLocaleDateString('en-GB')) : 'মেয়াদ নেই'} · ব্যবহার ${p.uses || 0} বার</div></div>
+                  <button onclick="deletePromo('${escapeHtml(p.code)}')" class="text-red-500 text-[11px]">মুছুন</button></div>`;
+              })
+              .join('')
+          : '<div class="text-[11px] text-zinc-400">এখনো কোনো কোড নেই।</div>';
+      }
+      const cl = document.getElementById('communityLinkInput');
+      if (cl && document.activeElement !== cl) cl.value = appState.settings?.communityLink || '';
+      const ot = document.getElementById('offerTemplateInput');
+      if (ot && document.activeElement !== ot) ot.value = appState.settings?.offerTemplate || '';
+      updateSmsInfo();
+    }
+    function updateSmsInfo() {
+      const el = document.getElementById('smsInfo');
+      if (!el) return;
+      const aud = document.getElementById('smsAudience')?.value || 'buyers';
+      const n = (appState.smsAudience || {})[aud] || 0;
+      const txt = document.getElementById('smsText')?.value || '';
+      const unicode = /[^\x00-\x7F]/.test(txt);
+      const per = unicode ? 70 : 160;
+      const parts = txt ? Math.ceil(txt.length / per) : 0;
+      el.innerHTML = `প্রাপক: <b>${n}</b> জন · ${txt.length} অক্ষর = প্রতি জনে <b>${parts}</b> SMS${unicode ? ' (বাংলা)' : ''} · মোট প্রায় <b>${n * parts}</b> SMS`;
+    }
+    async function savePromo(btn) {
+      const body = {
+        code: document.getElementById('promoCode').value,
+        amount: Number(document.getElementById('promoAmount').value),
+        type: document.getElementById('promoType').value,
+        days: Number(document.getElementById('promoDays').value),
+        onlyBuyers: document.getElementById('promoBuyers').checked,
+      };
+      btn.disabled = true;
+      try {
+        const r = await fetch('/api/promos', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+        const d = await r.json();
+        if (!d.success) throw new Error(d.error || 'হয়নি');
+        showToast('কোড তৈরি হয়েছে: ' + d.promo.code);
+        document.getElementById('promoCode').value = '';
+        await loadState(true);
+      } catch (err) {
+        showToast(err.message, 'error');
+      } finally {
+        btn.disabled = false;
+      }
+    }
+    async function deletePromo(code) {
+      if (!confirm(code + ' কোডটা মুছবেন?')) return;
+      await fetch('/api/promos/' + encodeURIComponent(code), { method: 'DELETE' });
+      loadState(true);
+    }
+    async function sendSms(btn, isTest) {
+      const message = document.getElementById('smsText').value.trim();
+      const audience = document.getElementById('smsAudience').value;
+      const test = isTest ? document.getElementById('smsTestNum').value.trim() : '';
+      if (!message) return showToast('মেসেজ লিখুন', 'error');
+      if (isTest && !test) return showToast('টেস্ট নম্বর দিন', 'error');
+      if (!isTest && !confirm(`${(appState.smsAudience || {})[audience] || 0} জনকে SMS যাবে। পাঠাবেন?`)) return;
+      btn.disabled = true;
+      try {
+        const r = await fetch('/api/campaigns/sms', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ message, audience, test }) });
+        const d = await r.json();
+        if (!d.success) throw new Error(d.error || 'হয়নি');
+        showToast(`পাঠানো হয়েছে: ${d.sent}${d.failed ? ' · ব্যর্থ: ' + d.failed + (d.error ? ' (' + d.error + ')' : '') : ''}`, d.failed ? 'error' : 'success');
+        loadState(true);
+      } catch (err) {
+        showToast(err.message, 'error');
+      } finally {
+        btn.disabled = false;
+      }
+    }
+    async function saveCommunity(btn) {
+      btn.disabled = true;
+      try {
+        await fetch('/api/settings', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            communityLink: document.getElementById('communityLinkInput').value.trim(),
+            offerTemplate: document.getElementById('offerTemplateInput').value.trim(),
+          }),
+        });
+        showToast('সেভ হয়েছে ✓');
+        loadState(true);
+      } finally {
+        btn.disabled = false;
+      }
+    }
+
+    // ---- One-click offer from the inbox ----
+    let offerData = null;
+    function openOffer() {
+      const conv = (appState.conversations || []).find((c) => c.key === selectedConvKey);
+      if (!conv) return;
+      const ps = document.getElementById('offerProduct');
+      ps.innerHTML = (appState.products || []).map((p) => `<option value="${escapeHtml(p.id)}" ${p.name === conv.interestedProduct ? 'selected' : ''}>${escapeHtml(p.name)}</option>`).join('');
+      const pr = document.getElementById('offerPromo');
+      const codes = (appState.promoCodes || []).filter((p) => !p.expiresAt || new Date(p.expiresAt).getTime() > Date.now());
+      pr.innerHTML = '<option value="">প্রোমো কোড ছাড়া</option>' + codes.map((p) => `<option value="${escapeHtml(p.code)}">${escapeHtml(p.code)} (${p.type === 'percent' ? p.amount + '%' : '৳' + p.amount})</option>`).join('');
+      document.getElementById('offerModal').classList.remove('hidden');
+      refreshOffer();
+    }
+    function closeOffer() {
+      document.getElementById('offerModal').classList.add('hidden');
+    }
+    async function refreshOffer() {
+      const r = await fetch('/api/inbox/offer-text', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ key: selectedConvKey, productId: document.getElementById('offerProduct').value, promoCode: document.getElementById('offerPromo').value }),
+      });
+      offerData = await r.json();
+      if (!offerData.success) return showToast(offerData.error || 'হয়নি', 'error');
+      document.getElementById('offerText').value = offerData.text;
+      document.getElementById('offerImgs').innerHTML = (offerData.images || []).map((u) => `<img src="${escapeHtml(u)}" class="w-16 h-16 rounded-lg object-cover border border-zinc-200 dark:border-white/10">`).join('') || '<span class="text-[11px] text-zinc-400">এই প্রোডাক্টের ছবি নেই</span>';
+      const note = document.getElementById('offerNote');
+      const btn = document.getElementById('offerSendBtn');
+      const h = offerData.hoursSince;
+      if (offerData.channel === 'whatsapp' || h <= 24) {
+        note.innerHTML = '<span class="text-emerald-600">✓ সরাসরি কাস্টমারের কাছে যাবে (লেখা + ছবি)।</span>';
+        btn.textContent = 'পাঠান';
+        btn.dataset.mode = 'send';
+      } else if (h <= 24 * 7) {
+        note.innerHTML = `<span class="text-amber-600">⏰ ${Math.floor(h / 24)} দিন আগে শেষ কথা — Meta-র নিয়মে এখান থেকে যাবে না। বাটন চাপলে লেখাটা কপি হবে আর Business Suite ইনবক্স খুলবে — ওখানে কাস্টমারের চ্যাটে পেস্ট করে Send দিন (ছবি ওখানে নিজে দিতে হবে)।</span>`;
+        btn.textContent = '📋 কপি করে Business Suite খুলুন';
+        btn.dataset.mode = 'copy';
+      } else {
+        note.innerHTML = `<span class="text-red-500">✕ ${Math.floor(h / 24)} দিন আগে শেষ কথা — ৭ দিন পার হওয়ায় Messenger/Instagram-এ আর পাঠানো যাবে না। SMS বা WhatsApp ব্যবহার করুন।</span>`;
+        btn.textContent = '📋 শুধু লেখাটা কপি করুন';
+        btn.dataset.mode = 'copyonly';
+      }
+    }
+    async function sendOffer(btn) {
+      const text = document.getElementById('offerText').value.trim();
+      if (!text) return;
+      const mode = btn.dataset.mode;
+      if (mode !== 'send') {
+        try { await navigator.clipboard.writeText(text); } catch { const t = document.getElementById('offerText'); t.select(); document.execCommand('copy'); }
+        showToast('লেখাটা কপি হয়েছে ✓');
+        if (mode === 'copy') window.open('https://business.facebook.com/latest/inbox/all', '_blank');
+        closeOffer();
+        return;
+      }
+      btn.disabled = true;
+      try {
+        const r = await fetch('/api/inbox/reply', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ key: selectedConvKey, message: text, images: offerData.images || [] }) });
+        const d = await r.json();
+        if (d.delivered) showToast('অফার পাঠানো হয়েছে ✓');
+        else showToast('পাঠানো যায়নি: ' + (d.deliveryError || ''), 'error');
+        closeOffer();
+        loadState(true);
+      } finally {
+        btn.disabled = false;
+      }
+    }
+
     async function copyLoginLink(btn) {
       const el = btn.parentElement.querySelector('.LOGIN_LINK_BOX');
       try {
@@ -1575,6 +1800,7 @@
         }
         renderAll();
         loadChannelStatus();
+        try { renderPromoAndSms(); } catch (_) {}
       } catch {
         if (!silent) showToast('Server connection error', 'error');
       }
