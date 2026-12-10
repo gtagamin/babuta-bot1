@@ -3243,6 +3243,51 @@ app.post('/api/inbox/toggle-ai', (req, res) => {
 });
 
 // Sync real Facebook Page Inbox conversations via Graph API
+// Fetch customer profile pictures (Messenger / Instagram via the Page token, WhatsApp via the linked device).
+let enrichingPics = false;
+async function enrichProfilePics() {
+  if (enrichingPics) return;
+  enrichingPics = true;
+  try {
+    const token = getEffectiveKey('fbPageToken', 'FB_PAGE_TOKEN');
+    const stale = Date.now() - 3 * 24 * 60 * 60 * 1000;
+    const todo = Object.values(db.sessions).filter(
+      (s) => !/^(dashboard-|live-test|quota-)/.test(String(s.senderId)) && (!s.profilePic || (s.profilePicAt || 0) < stale)
+    );
+    let n = 0;
+    for (const s of todo.slice(0, 150)) {
+      try {
+        let pic = '';
+        if (s.channel === 'whatsapp' && String(s.senderId).includes('@')) {
+          pic = await waWeb.getProfilePic(String(s.senderId));
+        } else if (token && (s.channel === 'messenger' || s.channel === 'instagram')) {
+          const fields = s.channel === 'instagram' ? 'name,username,profile_pic' : 'name,profile_pic';
+          const r = await axios.get(`https://graph.facebook.com/${GRAPH_API_VERSION}/${s.senderId}`, {
+            params: { fields, access_token: token },
+            timeout: 10000,
+          });
+          pic = r.data?.profile_pic || '';
+          if (!s.customerName || /^Customer|^FB Customer/.test(s.customerName)) {
+            s.customerName = r.data?.name || r.data?.username || s.customerName;
+          }
+        }
+        s.profilePicAt = Date.now();
+        if (pic) {
+          s.profilePic = pic;
+          n++;
+        }
+      } catch (_) {
+        s.profilePicAt = Date.now();
+      }
+      await new Promise((r) => setTimeout(r, 150));
+    }
+    if (n) console.log(`[ProfilePics] updated ${n} customer photos`);
+    saveData();
+  } finally {
+    enrichingPics = false;
+  }
+}
+
 app.post('/api/sync-facebook', async (req, res) => {
   if (!resolvedPageToken.checkedAt || Date.now() - resolvedPageToken.checkedAt > 60 * 60 * 1000) await resolvePageToken().catch(() => {});
   const token = getEffectiveKey('fbPageToken', 'FB_PAGE_TOKEN');
@@ -3315,6 +3360,7 @@ app.post('/api/sync-facebook', async (req, res) => {
     }
 
     saveData();
+    enrichProfilePics().catch((e) => console.warn('[ProfilePics]', e.message));
     res.json({ success: true, pageName, syncedCount });
   } catch (err) {
     const fbErr = err.response?.data?.error?.message || err.message;
@@ -4508,6 +4554,10 @@ async function handleWaWebMessage({ jid, phone, name, text, imagePart, audioPart
   const session = getOrCreateSession('whatsapp', jid, name || '');
   if (name && !session.customerName) session.customerName = name;
   if (phone && !session.waPhone) session.waPhone = phone;
+  if (!session.profilePic && !session.profilePicAt) {
+    session.profilePicAt = Date.now();
+    waWeb.getProfilePic(jid).then((u) => { if (u) { session.profilePic = u; saveData(); } }).catch(() => {});
+  }
   // Follow-ups are never sent through WhatsApp Web (ban risk).
   session.followUpSent = true;
 

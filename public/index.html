@@ -364,10 +364,16 @@
               </div>
               <input id="inboxSearch" name="conv_filter_query" autocomplete="new-password" oninput="renderInboxList()" type="search" placeholder="Search customer or message..." class="w-full bg-zinc-50 dark:bg-white/[0.05] border border-zinc-200 dark:border-white/10 rounded-xl px-3 py-1.5 text-xs placeholder-zinc-400 focus:outline-none focus:border-accent-500" />
               <div class="flex items-center gap-1 overflow-x-auto pb-0.5">
-                <button onclick="setInboxFilter('all')" id="flt-all" class="flt-btn px-2.5 py-1 rounded-lg text-[11px] font-medium transition">All</button>
-                <button onclick="setInboxFilter('pinned')" id="flt-pinned" class="flt-btn px-2.5 py-1 rounded-lg text-[11px] font-medium transition">Pinned</button>
-                <button onclick="setInboxFilter('processing')" id="flt-processing" class="flt-btn px-2.5 py-1 rounded-lg text-[11px] font-medium transition">Processing</button>
-                <button onclick="setInboxFilter('sold')" id="flt-sold" class="flt-btn px-2.5 py-1 rounded-lg text-[11px] font-medium transition">Sold</button>
+                <button onclick="setInboxFilter('all')" id="flt-all" class="flt-btn px-2.5 py-1 rounded-lg text-[11px] font-medium transition">সব</button>
+                <button onclick="setInboxFilter('unread')" id="flt-unread" class="flt-btn px-2.5 py-1 rounded-lg text-[11px] font-medium transition">না পড়া <span id="unreadCountPill"></span></button>
+                <button onclick="setInboxFilter('pinned')" id="flt-pinned" class="flt-btn px-2.5 py-1 rounded-lg text-[11px] font-medium transition">⭐ স্টার</button>
+                <button onclick="setInboxFilter('sold')" id="flt-sold" class="flt-btn px-2.5 py-1 rounded-lg text-[11px] font-medium transition">অর্ডার</button>
+              </div>
+              <div class="grid grid-cols-4 gap-1">
+                <button onclick="setChannelFilter('all')" id="chf-all" class="chf-btn py-1.5 rounded-lg text-[11px] font-semibold border transition">সব চ্যানেল</button>
+                <button onclick="setChannelFilter('messenger')" id="chf-messenger" class="chf-btn py-1.5 rounded-lg text-[11px] font-semibold border transition flex items-center justify-center gap-1"><span class="w-2 h-2 rounded-full" style="background:#0a7cff"></span>Messenger</button>
+                <button onclick="setChannelFilter('instagram')" id="chf-instagram" class="chf-btn py-1.5 rounded-lg text-[11px] font-semibold border transition flex items-center justify-center gap-1"><span class="w-2 h-2 rounded-full" style="background:#d6246e"></span>Instagram</button>
+                <button onclick="setChannelFilter('whatsapp')" id="chf-whatsapp" class="chf-btn py-1.5 rounded-lg text-[11px] font-semibold border transition flex items-center justify-center gap-1"><span class="w-2 h-2 rounded-full" style="background:#1fa855"></span>WhatsApp</button>
               </div>
             </div>
             <div id="conversationList" class="flex-1 overflow-y-auto divide-y divide-zinc-100 dark:divide-white/[0.06]"></div>
@@ -427,18 +433,19 @@
 
             <!-- Composer -->
             <form onsubmit="handleChatSubmit(event)" class="p-3.5 bg-white dark:bg-warm-900 border-t border-zinc-200/80 dark:border-white/10 space-y-2 shrink-0">
-              <div class="flex items-center gap-4 text-[11px] text-zinc-500 dark:text-white/55">
+              <div id="composerModeRow" class="hidden items-center gap-4 text-[11px] text-zinc-500 dark:text-white/55">
                 <label class="flex items-center gap-1.5 cursor-pointer">
-                  <input type="radio" name="composerMode" value="customer_test" checked class="accent-accent-500" />
-                  <span>Simulate Customer (AI replies)</span>
+                  <input type="radio" name="composerMode" value="customer_test" class="accent-accent-500" />
+                  <span>টেস্ট: কাস্টমার সেজে লিখুন (AI উত্তর দেবে)</span>
                 </label>
                 <label class="flex items-center gap-1.5 cursor-pointer">
-                  <input type="radio" name="composerMode" value="human_reply" class="accent-accent-500" />
-                  <span>Reply as Admin (Manual)</span>
+                  <input type="radio" name="composerMode" value="human_reply" checked class="accent-accent-500" />
+                  <span>আমি উত্তর দিচ্ছি</span>
                 </label>
               </div>
+              <div id="composerHint" class="text-[11px] text-zinc-500 dark:text-white/50">✍️ আপনি যা লিখবেন তা সরাসরি কাস্টমারের কাছে যাবে।</div>
               <div class="flex gap-2">
-                <input id="chatComposerInput" type="text" placeholder="Type a message (e.g. 'শেরপা ব্ল্যাঙ্কেটের দাম কত?')" class="flex-1 bg-zinc-50 dark:bg-white/[0.05] border border-zinc-200 dark:border-white/10 rounded-xl px-3.5 py-2.5 text-sm focus:outline-none focus:border-accent-500" />
+                <input id="chatComposerInput" type="text" placeholder="কাস্টমারকে উত্তর লিখুন…" class="flex-1 bg-zinc-50 dark:bg-white/[0.05] border border-zinc-200 dark:border-white/10 rounded-xl px-3.5 py-2.5 text-sm focus:outline-none focus:border-accent-500" />
                 <button id="btnChatSend" type="submit" class="px-5 py-2.5 rounded-xl bg-accent-500 hover:bg-accent-600 text-white text-sm font-semibold transition">
                   Send
                 </button>
@@ -2327,50 +2334,124 @@
       return map[tag] || { label: 'New', cls: 'bg-zinc-200 dark:bg-white/10 text-zinc-600 dark:text-white/60' };
     }
 
+    const CH_META = {
+      messenger: { name: 'Messenger', color: '#0a7cff', icon: '<svg viewBox="0 0 24 24" fill="currentColor" class="w-2.5 h-2.5"><path d="M12 2C6.4 2 2 6.1 2 11.6c0 2.9 1.2 5.4 3.2 7.1V22l3-1.7c.9.3 1.8.4 2.8.4 5.6 0 10-4.1 10-9.6S17.6 2 12 2Zm1 12.9-2.5-2.7-5 2.7 5.5-5.8 2.6 2.7 4.9-2.7-5.5 5.8Z"/></svg>' },
+      instagram: { name: 'Instagram', color: '#d6246e', icon: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" class="w-2.5 h-2.5"><rect x="3" y="3" width="18" height="18" rx="5"/><circle cx="12" cy="12" r="4"/></svg>' },
+      whatsapp: { name: 'WhatsApp', color: '#1fa855', icon: '<svg viewBox="0 0 24 24" fill="currentColor" class="w-2.5 h-2.5"><path d="M12 2a10 10 0 0 0-8.6 15.1L2 22l5-1.3A10 10 0 1 0 12 2Z"/></svg>' },
+      fb_comment: { name: 'কমেন্ট', color: '#6559e8', icon: '<svg viewBox="0 0 24 24" fill="currentColor" class="w-2.5 h-2.5"><path d="M4 5h16v11H8l-4 4V5Z"/></svg>' },
+    };
+    const AV_COLORS = ['#f97316', '#0ea5e9', '#8b5cf6', '#10b981', '#ef4444', '#eab308', '#ec4899', '#14b8a6'];
+    let channelFilter = 'all';
+    let seenMap = {};
+    try { seenMap = JSON.parse(localStorage.getItem('babuta_seen_map') || '{}'); } catch (_) {}
+    // First time on this device: treat everything already in the inbox as read.
+    let seenBaseline = Number(localStorage.getItem('babuta_seen_baseline') || 0);
+    if (!seenBaseline) {
+      seenBaseline = Date.now();
+      try { localStorage.setItem('babuta_seen_baseline', String(seenBaseline)); } catch (_) {}
+    }
+
     function renderAvatar(name, profilePic) {
-      if (profilePic) return `<img src="${escapeHtml(profilePic)}" class="w-full h-full object-cover" />`;
-      return `<span>${escapeHtml((name || 'C').slice(0, 2).toUpperCase())}</span>`;
+      const initial = escapeHtml(String(name || 'C').trim().slice(0, 1).toUpperCase());
+      let h = 0;
+      for (const ch of String(name || '')) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
+      const bg = AV_COLORS[h % AV_COLORS.length];
+      const fallback = `<span class="w-full h-full flex items-center justify-center text-white font-bold" style="background:${bg}">${initial}</span>`;
+      if (profilePic) {
+        return `<img src="${escapeHtml(profilePic)}" class="w-full h-full object-cover" onerror="this.outerHTML=this.dataset.fb" data-fb='${fallback.replace(/'/g, '&#39;')}' />`;
+      }
+      return fallback;
+    }
+
+    function isUnread(c) {
+      const last = (c.history || [])[c.history.length - 1];
+      if (!last || last.role !== 'user') return false;
+      return (c.lastInteractionAt || 0) > Math.max(seenMap[c.key] || 0, seenBaseline);
+    }
+    function markConvSeen(key) {
+      seenMap[key] = Date.now();
+      try { localStorage.setItem('babuta_seen_map', JSON.stringify(seenMap)); } catch (_) {}
+    }
+    function timeAgoShort(ts) {
+      if (!ts) return '';
+      const d = Date.now() - new Date(ts).getTime();
+      if (d < 60e3) return 'এখন';
+      if (d < 3600e3) return Math.floor(d / 60e3) + 'মি';
+      if (d < 86400e3) return Math.floor(d / 3600e3) + 'ঘ';
+      if (d < 7 * 86400e3) return Math.floor(d / 86400e3) + 'দি';
+      return new Date(ts).toLocaleDateString('en-GB', { day: '2-digit', month: 'short' });
+    }
+    function setChannelFilter(ch) {
+      channelFilter = ch;
+      document.querySelectorAll('.chf-btn').forEach((b) => {
+        const on = b.id === 'chf-' + ch;
+        b.style.background = on ? 'rgb(242 107 29 / 0.12)' : 'transparent';
+        b.style.borderColor = on ? 'rgb(242 107 29 / 0.6)' : 'rgba(127,127,127,.25)';
+      });
+      renderInboxList();
+    }
+    async function toggleStar(ev, key) {
+      ev.stopPropagation();
+      const conv = (appState.conversations || []).find((c) => c.key === key);
+      if (!conv) return;
+      conv.pinned = !conv.pinned;
+      renderInboxList();
+      await fetch('/api/inbox/meta', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ key, pinned: conv.pinned }) });
+      loadState(true);
     }
 
     function renderInboxList() {
       const container = document.getElementById('conversationList');
       const q = (document.getElementById('inboxSearch').value || '').toLowerCase();
-      let convs = (appState.conversations || []).filter(
+      const all = appState.conversations || [];
+      const unreadTotal = all.filter(isUnread).length;
+      const pill = document.getElementById('unreadCountPill');
+      if (pill) pill.innerHTML = unreadTotal ? `<span class="ml-0.5 px-1.5 rounded-full bg-red-500 text-white">${unreadTotal}</span>` : '';
+      const nav = document.getElementById('badgeChats');
+      if (nav) nav.textContent = unreadTotal ? unreadTotal + ' নতুন' : all.length;
+
+      let convs = all.filter(
         (c) => (c.customerName || '').toLowerCase().includes(q) || (c.lastMessage || '').toLowerCase().includes(q)
       );
+      if (channelFilter !== 'all') convs = convs.filter((c) => c.channel === channelFilter);
       if (inboxFilter === 'pinned') convs = convs.filter((c) => c.pinned);
+      else if (inboxFilter === 'unread') convs = convs.filter(isUnread);
       else if (inboxFilter === 'processing') convs = convs.filter((c) => c.tag === 'processing');
-      else if (inboxFilter === 'sold') convs = convs.filter((c) => c.tag === 'sold');
+      else if (inboxFilter === 'sold') convs = convs.filter((c) => c.tag === 'sold' || c.hasConfirmedOrder);
 
       if (convs.length === 0) {
-        container.innerHTML = '<div class="p-8 text-center text-xs text-zinc-400">No conversations yet.</div>';
+        container.innerHTML = '<div class="p-8 text-center text-xs text-zinc-400">কোনো চ্যাট নেই।</div>';
         return;
       }
 
       container.innerHTML = convs
         .map((c) => {
           const active = c.key === selectedConvKey;
-          const tb = getTagBadge(c.tag);
+          const unread = isUnread(c);
+          const ch = CH_META[c.channel] || CH_META.messenger;
+          const last = (c.history || [])[c.history.length - 1];
+          const prefix = last && last.role !== 'user' ? (last.senderType === 'human' ? 'আপনি: ' : 'বট: ') : '';
           return `
-            <button onclick="selectConversation('${escapeHtml(c.key)}')" class="w-full text-left px-4 py-3 flex items-start gap-3 transition ${
-            active ? 'bg-accent-500/10' : 'hover:bg-zinc-50 dark:hover:bg-white/[0.03]'
-          }">
-              <div class="w-9 h-9 rounded-full shrink-0 flex items-center justify-center text-xs font-bold overflow-hidden ${
-                active ? 'bg-accent-500 text-white' : 'bg-zinc-200 dark:bg-white/10 text-zinc-700 dark:text-white/80'
-              }">${renderAvatar(c.customerName, c.profilePic)}</div>
+            <div onclick="selectConversation('${escapeHtml(c.key)}')" class="cursor-pointer w-full text-left px-3.5 py-3 flex items-center gap-3 transition ${
+              active ? 'bg-accent-500/10' : unread ? 'bg-accent-500/[0.04] hover:bg-zinc-50 dark:hover:bg-white/[0.03]' : 'hover:bg-zinc-50 dark:hover:bg-white/[0.03]'
+            }">
+              <div class="relative shrink-0">
+                <div class="w-11 h-11 rounded-full overflow-hidden flex items-center justify-center text-sm">${renderAvatar(c.customerName, c.profilePic)}</div>
+                <span class="absolute -right-0.5 -bottom-0.5 w-[18px] h-[18px] rounded-full border-2 border-white dark:border-warm-900 flex items-center justify-center text-white" style="background:${ch.color}" title="${ch.name}">${ch.icon}</span>
+              </div>
               <div class="min-w-0 flex-1">
                 <div class="flex items-center justify-between gap-2">
-                  <span class="text-xs font-semibold truncate">${c.pinned ? '📌 ' : ''}${escapeHtml(c.customerName)}</span>
-                  <span class="text-[10px] text-zinc-400 shrink-0">${formatTime(c.lastInteractionAt)}</span>
+                  <span class="text-[13px] truncate ${unread ? 'font-bold' : 'font-semibold'}">${escapeHtml(c.customerName)}</span>
+                  <span class="text-[10.5px] shrink-0 ${unread ? 'text-accent-500 font-bold' : 'text-zinc-400'}">${timeAgoShort(c.lastInteractionAt)}</span>
                 </div>
-                <p class="text-xs text-zinc-500 dark:text-white/50 truncate mt-0.5">${escapeHtml(c.lastMessage || '')}</p>
-                <div class="flex flex-wrap items-center gap-1.5 mt-1.5">
-                  <span class="text-[10px] px-1.5 py-0.5 rounded bg-zinc-200/70 dark:bg-white/10 text-zinc-600 dark:text-white/60 uppercase font-medium">${escapeHtml(c.channel)}</span>
-                  <span class="text-[10px] px-1.5 py-0.5 rounded font-semibold ${tb.cls}">${tb.label}</span>
-                  ${c.aiPaused ? '<span class="text-[10px] px-1.5 py-0.5 rounded bg-white/10 text-white/70">AI Off</span>' : ''}
+                <div class="flex items-center gap-2 mt-0.5">
+                  <p class="text-xs truncate flex-1 ${unread ? 'text-zinc-800 dark:text-white font-semibold' : 'text-zinc-500 dark:text-white/50'}">${prefix}${escapeHtml(c.lastMessage || '')}</p>
+                  ${unread ? '<span class="w-2.5 h-2.5 rounded-full bg-accent-500 shrink-0"></span>' : ''}
                 </div>
+                ${c.hasConfirmedOrder || c.aiPaused ? `<div class="flex gap-1.5 mt-1">${c.hasConfirmedOrder ? '<span class="text-[10px] px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 font-semibold">অর্ডার হয়েছে</span>' : ''}${c.aiPaused ? '<span class="text-[10px] px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-600 font-semibold">AI বন্ধ</span>' : ''}</div>` : ''}
               </div>
-            </button>
+              <button onclick="toggleStar(event, '${escapeHtml(c.key)}')" title="${c.pinned ? 'স্টার তুলে দিন' : 'স্টার দিন (উপরে রাখুন)'}" class="shrink-0 text-lg leading-none ${c.pinned ? 'text-amber-400' : 'text-zinc-300 dark:text-white/20 hover:text-amber-400'}">${c.pinned ? '★' : '☆'}</button>
+            </div>
           `;
         })
         .join('');
@@ -2378,6 +2459,7 @@
 
     function selectConversation(key) {
       selectedConvKey = key;
+      markConvSeen(key);
       renderInboxList();
       renderActiveConversation();
     }
@@ -2399,10 +2481,24 @@
       controls.classList.add('flex');
       document.getElementById('activeAvatarWrap').innerHTML = renderAvatar(conv.customerName, conv.profilePic);
       document.getElementById('activeCustomerName').textContent = conv.customerName;
-      document.getElementById('activeCustomerMeta').textContent = `${conv.channel.toUpperCase()} • ID: ${conv.senderId}`;
+      const chm = CH_META[conv.channel] || CH_META.messenger;
+      document.getElementById('activeCustomerMeta').innerHTML = `<span style="color:${chm.color};font-weight:600">${chm.name}</span>${conv.waPhone ? ' • +' + escapeHtml(conv.waPhone) : ''}`;
+      const isTest = /^(dashboard-|live-test|quota-)/.test(String(conv.senderId));
+      const modeRow = document.getElementById('composerModeRow');
+      if (modeRow) {
+        modeRow.classList.toggle('hidden', !isTest);
+        modeRow.classList.toggle('flex', isTest);
+      }
+      if (!isTest) {
+        const hr = document.querySelector('input[name="composerMode"][value="human_reply"]');
+        if (hr) hr.checked = true;
+      }
+      const hint = document.getElementById('composerHint');
+      if (hint) hint.classList.toggle('hidden', isTest);
+      if (isUnread(conv)) { markConvSeen(conv.key); }
 
       const btnPin = document.getElementById('btnPinConv');
-      btnPin.textContent = conv.pinned ? '📌 Pinned' : 'Pin';
+      btnPin.textContent = conv.pinned ? '★ স্টার করা' : '☆ স্টার';
       document.getElementById('convTagSelect').value = conv.tag || 'processing';
       const ageSel = document.getElementById('convAgeSelect');
       if (ageSel) ageSel.value = conv.babyAgeGroup || '';
@@ -2666,7 +2762,7 @@
       const message = input.value.trim();
       if (!message) return;
 
-      const mode = document.querySelector('input[name="composerMode"]:checked')?.value || 'customer_test';
+      const mode = document.querySelector('input[name="composerMode"]:checked')?.value || 'human_reply';
       const conv = (appState.conversations || []).find((c) => c.key === selectedConvKey);
 
       btn.disabled = true;
@@ -2682,7 +2778,8 @@
           const data = await res.json();
           if (!res.ok || !data.success) throw new Error(data.error || 'Reply failed');
           input.value = '';
-          showToast(data.delivered ? 'Sent to customer!' : 'Saved');
+          if (data.delivered) showToast('কাস্টমারের কাছে পাঠানো হয়েছে ✓');
+          else showToast('পাঠানো যায়নি: ' + (data.deliveryError || 'অজানা সমস্যা'), 'error');
         } else {
           const senderId = conv ? conv.senderId : 'dashboard-tester';
           const res = await fetch('/api/test-ai', {
@@ -3470,6 +3567,7 @@
     applyLanguage();
     switchTab('overview');
     setInboxFilter('all');
+    setChannelFilter('all');
     setTimeout(() => {
       const s = document.getElementById('inboxSearch');
       if (s && s.value === 'babuta_secret_2026') { s.value = ''; renderInboxList(); }

@@ -605,7 +605,17 @@ async function sendHuman(jid, text, imageUrls = []) {
   }
 }
 
+async function getProfilePic(jid) {
+  if (!isConnected()) return '';
+  try {
+    return (await sock.profilePictureUrl(jid, 'image')) || '';
+  } catch (_) {
+    return ''; // no photo, or hidden by privacy settings
+  }
+}
+
 module.exports = {
+  getProfilePic,
   start,
   requestPairingCode,
   logout,
