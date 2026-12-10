@@ -4701,6 +4701,7 @@ async function syncFacebookCommentsInternal() {
     }
   }
 
+  { const seen = new Set(); db.comments = db.comments.filter((c) => (seen.has(c.id) ? false : seen.add(c.id))); }
   db.comments.sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
   if (db.comments.length > 300) db.comments = db.comments.slice(0, 300);
   if (added > 0) saveData();

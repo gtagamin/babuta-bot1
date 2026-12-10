@@ -510,6 +510,7 @@
           <div class="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-zinc-200/70 dark:border-white/10">
             <div class="flex flex-wrap items-center gap-1.5">
               <button onclick="setCommentFilter('all')" id="cmflt-all" class="cmflt-btn px-3 py-1.5 rounded-lg text-xs font-semibold bg-accent-500 text-white">সব (<span id="cmCountAll">0</span>)</button>
+              <button onclick="setCommentFilter('owner')" id="cmflt-owner" class="cmflt-btn px-3 py-1.5 rounded-lg text-xs font-medium text-zinc-500 dark:text-white/60">⚠️ আপনার উত্তর দরকার (<span id="cmCountOwner">0</span>)</button>
               <button onclick="setCommentFilter('unreplied')" id="cmflt-unreplied" class="cmflt-btn px-3 py-1.5 rounded-lg text-xs font-medium text-zinc-500 dark:text-white/60">রিপ্লাই বাকি (<span id="cmCountUnreplied">0</span>)</button>
               <button onclick="setCommentFilter('replied')" id="cmflt-replied" class="cmflt-btn px-3 py-1.5 rounded-lg text-xs font-medium text-zinc-500 dark:text-white/60">রিপ্লাই দেওয়া (<span id="cmCountReplied">0</span>)</button>
               <button onclick="setCommentFilter('hidden')" id="cmflt-hidden" class="cmflt-btn px-3 py-1.5 rounded-lg text-xs font-medium text-zinc-500 dark:text-white/60">হাইড করা (<span id="cmCountHidden">0</span>)</button>
@@ -518,7 +519,7 @@
           </div>
         </div>
 
-        <div id="commentsListWrap" class="space-y-4"></div>
+        <div id="commentsListWrap" class="space-y-2.5"></div>
       </section>
 
       <!-- ================================================================ -->
@@ -2041,8 +2042,11 @@
       setTxt('cmCountReplied', replied.length);
       setTxt('cmCountHidden', hiddenList.length);
 
+      const ownerList = all.filter((c) => (c.needsOwner || c.isNegative) && !c.hidden && !(c.publicReplies || []).some((r) => r.by !== 'ai'));
+      setTxt('cmCountOwner', ownerList.length);
       let list = all;
-      if (commentFilter === 'unreplied') list = unreplied;
+      if (commentFilter === 'owner') list = ownerList;
+      else if (commentFilter === 'unreplied') list = unreplied;
       else if (commentFilter === 'replied') list = replied;
       else if (commentFilter === 'hidden') list = hiddenList;
 
@@ -2060,85 +2064,58 @@
         return;
       }
 
+      // Real name + photo: if the customer later chatted (or got our inbox card), use their Messenger profile.
+      const convByPsid = new Map((appState.conversations || []).map((cv) => [String(cv.senderId || ''), cv]));
+      const whoIs = (c) => {
+        const cv = c.recipientPsid ? convByPsid.get(String(c.recipientPsid)) : null;
+        const bad = (n) => !n || /^(facebook user|customer|fb customer)/i.test(n);
+        const name = !bad(c.senderName) ? c.senderName : cv && !bad(cv.customerName) ? cv.customerName : 'ফেসবুক কাস্টমার';
+        return { name, pic: c.senderPic || cv?.profilePic || '' };
+      };
+
       wrap.innerHTML = list.map((c) => {
         const hasPub = (c.publicReplies || []).length > 0;
         const hasDm = (c.privateMessages || []).length > 0;
         const safeId = escapeHtml(c.id);
         const inputId = 'cm-input-' + c.id.replace(/[^a-zA-Z0-9_-]/g, '_');
-
-        const historyHtml = [
-          ...(c.publicReplies || []).map((r) => `<div class="text-[11px] px-3 py-1.5 rounded-lg bg-blue-500/10 border border-blue-500/20 text-blue-600 dark:text-blue-300"><span class="font-bold">💬 কমেন্ট রিপ্লাই (${r.by === 'ai' ? 'AI' : 'Admin'}):</span> ${escapeHtml(r.text)} <span class="opacity-60 ml-1">${formatTime(r.at)}</span></div>`),
-          ...(c.privateMessages || []).map((m) => `<div class="text-[11px] px-3 py-1.5 rounded-lg bg-emerald-500/10 border border-emerald-500/20 text-emerald-700 dark:text-emerald-300"><span class="font-bold">✉️ ইনবক্স মেসেজ (${m.by === 'ai' ? 'AI' : 'Admin'}):</span> ${escapeHtml(m.text)} <span class="opacity-60 ml-1">${formatTime(m.at)}</span></div>`),
-        ].join('');
+        const who = whoIs(c);
+        const needsOwner = c.needsOwner || c.isNegative;
+        const status = c.hidden
+          ? '<span class="text-[10px] px-2 py-0.5 rounded-full bg-zinc-500/15 text-zinc-500 font-semibold">🙈 লুকানো</span>'
+          : needsOwner && !hasPub
+          ? '<span class="text-[10px] px-2 py-0.5 rounded-full bg-red-500/15 text-red-500 font-semibold">⚠️ আপনি উত্তর দিন</span>'
+          : hasDm
+          ? '<span class="text-[10px] px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-600 font-semibold">✓ ইনবক্সে ছবি+দাম গেছে</span>'
+          : hasPub
+          ? '<span class="text-[10px] px-2 py-0.5 rounded-full bg-blue-500/15 text-blue-500 font-semibold">✓ রিপ্লাই দেওয়া</span>'
+          : '<span class="text-[10px] px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-600 font-semibold">বাকি</span>';
+        const lastPub = (c.publicReplies || []).slice(-1)[0];
 
         return `
-          <div class="bg-white dark:bg-white/[0.04] border ${c.isNegative ? 'border-red-500/40' : 'border-zinc-200/80 dark:border-white/10'} rounded-2xl p-4 sm:p-5 space-y-3">
-            <div class="flex flex-wrap items-start justify-between gap-3">
-              <div class="flex items-start gap-3 min-w-0 flex-1">
-                <div class="w-10 h-10 rounded-full bg-accent-500/15 text-accent-500 flex items-center justify-center font-bold text-sm shrink-0">
-                  ${escapeHtml((c.senderName || 'C').slice(0, 1).toUpperCase())}
+          <div class="group bg-white dark:bg-white/[0.04] border ${needsOwner && !hasPub && !c.hidden ? 'border-red-400/50' : 'border-zinc-200/80 dark:border-white/10'} rounded-2xl p-3.5 hover:shadow-sm transition">
+            <div class="flex gap-3">
+              <div class="w-10 h-10 rounded-full overflow-hidden shrink-0">${renderAvatar(who.name, who.pic)}</div>
+              <div class="min-w-0 flex-1">
+                <div class="flex items-center gap-2 flex-wrap">
+                  <span class="text-[13px] font-semibold truncate">${escapeHtml(who.name)}</span>
+                  <span class="text-[10px] text-zinc-400">${formatTime(c.createdAt)}</span>
+                  ${status}
                 </div>
-                <div class="min-w-0 flex-1">
-                  <div class="flex flex-wrap items-center gap-2">
-                    <span class="text-sm font-bold">${escapeHtml(c.senderName || 'Customer')}</span>
-                    <span class="text-[11px] text-zinc-400">${formatTime(c.createdAt)}</span>
-                    ${hasPub ? '<span class="text-[10px] px-2 py-0.5 rounded-full bg-blue-500/15 text-blue-500 font-semibold">✓ Replied</span>' : '<span class="text-[10px] px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-500 font-semibold">Pending</span>'}
-                    ${hasDm ? '<span class="text-[10px] px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-500 font-semibold">✉️ DM Sent</span>' : ''}
-                    ${c.hidden ? '<span class="text-[10px] px-2 py-0.5 rounded-full bg-red-500/15 text-red-400 font-semibold">Hidden</span>' : ''}
-                  </div>
-                  <div class="mt-2 px-3.5 py-2.5 rounded-xl bg-zinc-50 dark:bg-white/[0.05] border border-zinc-200/70 dark:border-white/10 text-sm text-zinc-800 dark:text-white/90">
-                    ${escapeHtml(c.message)}
-                  </div>
-                </div>
+                <div class="mt-1 inline-block max-w-full px-3 py-1.5 rounded-2xl rounded-tl-sm bg-zinc-100 dark:bg-white/[0.07] text-[13px] text-zinc-800 dark:text-white/90 break-words">${escapeHtml(c.message)}</div>
+                ${lastPub ? `<div class="mt-1.5 flex items-start gap-1.5 text-[11px] text-zinc-500 dark:text-white/55"><span class="shrink-0">↳</span><span class="line-clamp-1"><b class="text-zinc-600 dark:text-white/70">Babuta:</b> ${escapeHtml(lastPub.text)}</span></div>` : ''}
               </div>
-
-              ${c.postImage || c.postCaption ? `
-                <div class="flex items-center gap-2.5 max-w-xs px-2.5 py-2 rounded-xl bg-zinc-50 dark:bg-white/[0.03] border border-zinc-200/70 dark:border-white/10 shrink-0">
-                  ${c.postImage ? `<img src="${escapeHtml(c.postImage)}" class="w-10 h-10 rounded-lg object-cover shrink-0" />` : ''}
-                  <div class="min-w-0">
-                    <div class="text-[10px] text-zinc-400 uppercase font-semibold">Post</div>
-                    <div class="text-[11px] text-zinc-600 dark:text-white/70 line-clamp-2">${escapeHtml((c.postCaption || '').slice(0, 70))}</div>
-                  </div>
-                </div>` : ''}
+              ${c.postImage ? `<a href="${escapeHtml(c.postUrl || '#')}" target="_blank" title="${escapeHtml((c.postCaption || '').slice(0, 90))}" class="shrink-0"><img src="${escapeHtml(c.postImage)}" class="w-12 h-12 rounded-xl object-cover border border-zinc-200 dark:border-white/10" /></a>` : ''}
             </div>
 
-            ${historyHtml ? `<div class="space-y-1.5 pl-0 sm:pl-13">${historyHtml}</div>` : ''}
-
-            <div class="pt-2 border-t border-zinc-200/70 dark:border-white/10 space-y-2.5">
-              <!-- Instant 1-Click Public Replies + React + 1-Click Smart + Open Live Inbox -->
-              <div class="flex flex-wrap items-center justify-between gap-2">
-                <div class="flex flex-wrap items-center gap-1.5">
-                  <button onclick="sendInstantCommentReply('${safeId}', 'ইনবক্স করুন 📩', this)" class="px-3 py-1.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold transition">
-                    📩 ইনবক্স করুন
-                  </button>
-                  <button onclick="sendInstantCommentReply('${safeId}', 'আপনাকে ইনবক্সে মেসেজ করা হয়েছে, অনুগ্রহ করে দেখুন 📩❤️', this)" class="px-3 py-1.5 rounded-xl bg-blue-500/15 hover:bg-blue-600 text-blue-600 dark:text-blue-300 hover:text-white border border-blue-500/30 text-xs font-semibold transition">
-                    📩 আপনাকে মেসেজ করা হয়েছে
-                  </button>
-                  <button onclick="smartHandleComment('${safeId}', this)" class="px-3.5 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold shadow-sm transition" title="১ ক্লিকে React + কমেন্টে রিপ্লাই + ইনবক্সে প্রোডাক্টের ছবি ও দাম">
-                    🚀 ১-ক্লিক রিপ্লাই + ইনবক্স (ছবি ও দাম)
-                  </button>
-                </div>
-
-                <div class="flex flex-wrap items-center gap-1.5">
-                  <button onclick="toggleLikeComment('${safeId}', ${!c.liked}, this)" class="px-3 py-1.5 rounded-xl border ${c.liked ? 'border-pink-500/50 bg-pink-500/15 text-pink-500 font-bold' : 'border-zinc-200 dark:border-white/15 hover:border-pink-400 text-zinc-600 dark:text-white/75'} text-xs transition">
-                    ${c.liked ? '❤️ Liked' : '👍 Like'}
-                  </button>
-                  <button onclick="openCommentInLiveInbox('${safeId}', this)" class="px-3.5 py-1.5 rounded-xl bg-accent-500 hover:bg-accent-600 text-white text-xs font-semibold transition" title="লাইভ ইনবক্সে এই কাস্টমারের চ্যাট খুলুন">
-                    ✉️ ইনবক্স খুলুন →
-                  </button>
-                  <button onclick="toggleHideComment('${safeId}', ${!c.hidden})" class="px-3 py-1.5 rounded-xl border border-zinc-200 dark:border-white/15 hover:border-red-400 text-xs font-medium text-zinc-600 dark:text-white/70 transition">
-                    ${c.hidden ? '👁️ Unhide' : '🙈 Hide'}
-                  </button>
-                  ${c.postUrl ? `<a href="${escapeHtml(c.postUrl)}" target="_blank" class="px-2.5 py-1.5 rounded-xl border border-zinc-200 dark:border-white/15 text-xs text-zinc-500 hover:text-accent-500 transition">🔗</a>` : ''}
-                </div>
+            <div class="mt-3 flex items-center gap-1.5 flex-wrap pl-[52px]">
+              ${!hasDm && !c.hidden ? `<button onclick="smartHandleComment('${safeId}', this)" class="px-3 py-1.5 rounded-lg bg-accent-500 hover:bg-accent-600 text-white text-[11px] font-semibold transition">🚀 ছবি + দাম পাঠান</button>` : ''}
+              <div class="flex-1 min-w-[180px] flex items-center gap-1 bg-zinc-50 dark:bg-white/[0.05] border border-zinc-200 dark:border-white/10 rounded-lg pl-2.5 pr-1 focus-within:border-accent-500">
+                <input id="${inputId}" type="text" placeholder="কমেন্টে রিপ্লাই লিখুন…" onkeydown="if(event.key==='Enter'){sendPublicCommentReply('${safeId}','${inputId}',this.nextElementSibling);}" class="flex-1 bg-transparent py-1.5 text-[11px] focus:outline-none" />
+                <button onclick="sendPublicCommentReply('${safeId}', '${inputId}', this)" class="px-2 py-1 rounded-md text-accent-500 hover:bg-accent-500/10 text-[11px] font-semibold">পাঠান</button>
               </div>
-
-              <div class="flex gap-2">
-                <input id="${inputId}" type="text" placeholder="নিজে অন্য কোনো রিপ্লাই লিখতে চাইলে এখানে লিখে Enter দিন..." onkeydown="if(event.key==='Enter'){sendPublicCommentReply('${safeId}','${inputId}',this.nextElementSibling);}" class="flex-1 bg-zinc-50 dark:bg-white/[0.05] border border-zinc-200 dark:border-white/10 rounded-xl px-3.5 py-1.5 text-xs focus:outline-none focus:border-accent-500" />
-                <button onclick="sendPublicCommentReply('${safeId}', '${inputId}', this)" class="px-3.5 py-1.5 rounded-xl border border-zinc-200 dark:border-white/15 hover:border-accent-500 text-xs font-semibold transition">
-                  💬 রিপ্লাই
-                </button>
-              </div>
+              <button onclick="toggleLikeComment('${safeId}', ${!c.liked}, this)" title="লাইক" class="w-8 h-8 rounded-lg border ${c.liked ? 'border-pink-400/50 bg-pink-500/10' : 'border-zinc-200 dark:border-white/15'} text-xs">${c.liked ? '❤️' : '👍'}</button>
+              <button onclick="openCommentInLiveInbox('${safeId}', this)" title="ইনবক্সে চ্যাট খুলুন" class="w-8 h-8 rounded-lg border border-zinc-200 dark:border-white/15 text-xs">✉️</button>
+              <button onclick="toggleHideComment('${safeId}', ${!c.hidden})" title="${c.hidden ? 'আবার দেখান' : 'লুকান'}" class="w-8 h-8 rounded-lg border border-zinc-200 dark:border-white/15 text-xs">${c.hidden ? '👁️' : '🙈'}</button>
             </div>
           </div>`;
       }).join('');
