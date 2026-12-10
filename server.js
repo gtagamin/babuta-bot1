@@ -1656,7 +1656,7 @@ function buildCommentInboxProductMessage(customerName, product) {
   if (product.colors) lines.push(`🎨 কালার: ${product.colors}`);
   lines.push(`🚚 ডেলিভারি: ঢাকার ভিতরে ৳${dhaka} | ঢাকার বাইরে ৳${outside} (১০০% ওপেন-বক্স ক্যাশ অন ডেলিভারি)`);
   lines.push(``);
-  lines.push(`প্রোডাক্টের ছবিগুলো নিচে দিয়ে দিচ্ছি 👇 আর কিছু জানতে চাচ্ছেন বা অর্ডার করতে চান? জানালেই সাহায্য করছি ✨`);
+  lines.push(`ছবি দেখতে বা অর্ডার করতে নিচের বাটনে চাপুন 👇`);
   return lines.join('\n').replace(/\*\*/g, '');
 }
 
