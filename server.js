@@ -2805,6 +2805,89 @@ app.post('/api/inbox/meta', (req, res) => {
 });
 
 // Bulk Retargeting Campaign Sender (Filtered by Buyer/Pending + Baby Age Group + Channel + Days)
+// Bulk messages are written by Groq (never Gemini — Gemini is kept for customer chats,
+// photos and voice). Each customer gets slightly different wording, which also looks
+// less like spam to WhatsApp.
+async function groqPersonalize(template, firstName) {
+  const base = String(template || '').replace(/\{name\}/gi, firstName);
+  if (!getGroqKeys().length) return base;
+  try {
+    const out = await withTimeout(
+      callGroqFallback(
+        'You rewrite short promotional messages for BABUTA, a Bangladeshi baby-products shop. ' +
+          'Keep the same meaning, language (Bengali/Banglish as given), prices, numbers, links and offer details exactly. ' +
+          'Change only the wording a little so each customer gets a natural, personal-sounding message. ' +
+          'Greet the customer by first name if given. No markdown, no extra claims. ' +
+          'Reply as JSON: {"message": "..."}',
+        `Customer first name: ${firstName}\nOriginal message:\n${base}`
+      ),
+      15000
+    );
+    const parsed = parseJsonSafely(out || '');
+    const msg = parsed && typeof parsed.message === 'string' ? parsed.message.trim() : '';
+    return msg && msg.length > 5 && msg.length < base.length * 2 + 200 ? msg : base;
+  } catch (err) {
+    return base;
+  }
+}
+
+// WhatsApp bulk sending: one customer at a time, 20–45 seconds apart, max 80 a day.
+const WA_CAMPAIGN_GAP_MS = [20000, 45000];
+const WA_CAMPAIGN_DAILY_MAX = 80;
+const waCampaignQueue = [];
+let waCampaignRunning = false;
+
+function waCampaignSentToday() {
+  const today = new Date().toISOString().slice(0, 10);
+  if (!db.waCampaignDay || db.waCampaignDay.date !== today) db.waCampaignDay = { date: today, sent: 0 };
+  return db.waCampaignDay;
+}
+
+async function runWaCampaignQueue() {
+  if (waCampaignRunning) return;
+  waCampaignRunning = true;
+  try {
+    while (waCampaignQueue.length) {
+      const job = waCampaignQueue.shift();
+      const day = waCampaignSentToday();
+      const record = (db.campaigns || []).find((c) => c.id === job.campaignId);
+      const s = db.sessions[job.key];
+      if (!s || day.sent >= WA_CAMPAIGN_DAILY_MAX || !waWeb.isConnected()) {
+        if (record) {
+          record.failed = (record.failed || 0) + 1;
+          record.waPending = Math.max(0, (record.waPending || 0) - 1);
+        }
+        saveData();
+        continue;
+      }
+      try {
+        const firstName = String(s.customerName || '').split(' ')[0] || '';
+        const msg = await groqPersonalize(job.template, firstName);
+        await waWeb.sendHuman(String(s.senderId), msg, job.imageUrl ? [job.imageUrl] : []);
+        appendSessionHistory(s, 'model', msg, { imageUrl: job.imageUrl || null, senderType: 'ai' });
+        day.sent += 1;
+        if (record) {
+          record.sent = (record.sent || 0) + 1;
+          record.waPending = Math.max(0, (record.waPending || 0) - 1);
+        }
+      } catch (err) {
+        if (record) {
+          record.failed = (record.failed || 0) + 1;
+          record.waPending = Math.max(0, (record.waPending || 0) - 1);
+        }
+        console.error('[WA Campaign] send failed:', err.message);
+      }
+      saveData();
+      if (waCampaignQueue.length) {
+        const gap = WA_CAMPAIGN_GAP_MS[0] + Math.random() * (WA_CAMPAIGN_GAP_MS[1] - WA_CAMPAIGN_GAP_MS[0]);
+        await new Promise((r) => setTimeout(r, gap));
+      }
+    }
+  } finally {
+    waCampaignRunning = false;
+  }
+}
+
 app.post('/api/campaigns/send', async (req, res) => {
   const { title = 'Retargeting Campaign', recipientKeys = [], messageTemplate = '', productId = '' } = req.body || {};
   if (!Array.isArray(recipientKeys) || recipientKeys.length === 0) {
@@ -2823,19 +2906,31 @@ app.post('/api/campaigns/send', async (req, res) => {
   let sent = 0;
   let failed = 0;
   const errors = [];
+  const waQueued = [];
 
   for (const key of recipientKeys) {
     const s = db.sessions[key];
     if (!s || !s.senderId) continue;
 
     const firstName = (s.customerName || 'আপু/ভাইয়া').split(' ')[0];
-    const finalMsg = messageTemplate.replace(/\{name\}/gi, firstName);
-
-    if (s.channel === 'whatsapp' && String(s.senderId).includes('@')) {
-      failed++;
-      errors.push(`${s.customerName || s.senderId}: WhatsApp broadcast is off to avoid a ban.`);
+    if (s.channel === 'whatsapp') {
+      if (!String(s.senderId).includes('@')) {
+        failed++;
+        errors.push(`${s.customerName || s.senderId}: পুরানো (Botcake) WhatsApp চ্যাট — এখান থেকে পাঠানো যায় না।`);
+        continue;
+      }
+      const lastFromCustomer = [...(s.history || [])].reverse().find((h) => h.role === 'user');
+      const lastTs = lastFromCustomer ? new Date(lastFromCustomer.timestamp).getTime() : 0;
+      if (!lastTs || Date.now() - lastTs > 60 * 24 * 60 * 60 * 1000) {
+        failed++;
+        errors.push(`${s.customerName || s.senderId}: ৬০ দিনের বেশি কথা হয়নি — ব্যান এড়াতে বাদ দেওয়া হলো।`);
+        continue;
+      }
+      waQueued.push(key);
       continue;
     }
+
+    const finalMsg = await groqPersonalize(messageTemplate, firstName);
 
     try {
       const isSimulated = String(s.senderId).startsWith('dashboard-') || String(s.senderId).startsWith('live-test') || String(s.senderId).startsWith('quota-');
@@ -2871,13 +2966,26 @@ app.post('/api/campaigns/send', async (req, res) => {
     sent,
     failed,
     messagePreview: messageTemplate.slice(0, 140),
+    waPending: waQueued.length,
   };
   if (!Array.isArray(db.campaigns)) db.campaigns = [];
   db.campaigns.unshift(record);
   if (db.campaigns.length > 30) db.campaigns = db.campaigns.slice(0, 30);
   saveData();
 
-  res.json({ success: true, record, errors });
+  if (waQueued.length) {
+    for (const key of waQueued) {
+      waCampaignQueue.push({ key, template: messageTemplate, imageUrl: /^https?:\/\//i.test(productImgUrl) ? productImgUrl : '', campaignId: record.id });
+    }
+    runWaCampaignQueue().catch((err) => console.error('[WA Campaign]', err.message));
+    const mins = Math.ceil((waQueued.length * 40) / 60);
+    errors.unshift(
+      `WhatsApp: ${waQueued.length} জনকে একজন একজন করে ২০–৪৫ সেকেন্ড পরপর পাঠানো হচ্ছে (প্রায় ${mins} মিনিট লাগবে, দিনে সর্বোচ্চ ${WA_CAMPAIGN_DAILY_MAX} জন)।`
+    );
+  }
+
+  res.json({ success: true, record, errors, waQueued: waQueued.length });
+
 });
 
 // Upload product image OR ad video directly from device (saved in public/uploads/)
@@ -3068,6 +3176,14 @@ app.post('/api/inbox/send-call-link', async (req, res) => {
 });
 
 // Toggle AI Pause / Human Takeover for a specific conversation
+app.delete('/api/inbox/:key', (req, res) => {
+  const key = String(req.params.key || '');
+  if (!db.sessions[key]) return res.status(404).json({ success: false, error: 'Conversation not found.' });
+  delete db.sessions[key];
+  saveData();
+  res.json({ success: true });
+});
+
 app.post('/api/inbox/toggle-ai', (req, res) => {
   const { key, aiPaused } = req.body || {};
   const session = db.sessions[key];
@@ -3091,32 +3207,49 @@ app.post('/api/sync-facebook', async (req, res) => {
     const pageId = meRes.data?.id;
     const pageName = meRes.data?.name || 'BABUTA Page';
 
-    const convRes = await axios.get(`https://graph.facebook.com/${GRAPH_API_VERSION}/me/conversations`, {
-      params: {
-        fields: 'id,updated_time,participants,messages.limit(15){id,message,from,created_time}',
-        limit: 15,
-        access_token: token,
-      },
-      timeout: 15000,
-    });
-
-    const items = convRes.data?.data || [];
     let syncedCount = 0;
+    for (const platform of ['messenger', 'instagram']) {
+    let items = [];
+    let igUserId = '';
+    try {
+      if (platform === 'instagram') {
+        const pg = await axios.get(`https://graph.facebook.com/${GRAPH_API_VERSION}/me`, {
+          params: { fields: 'instagram_business_account', access_token: token },
+          timeout: 12000,
+        });
+        igUserId = pg.data?.instagram_business_account?.id || '';
+      }
+      const convRes = await axios.get(`https://graph.facebook.com/${GRAPH_API_VERSION}/me/conversations`, {
+        params: {
+          platform,
+          fields: 'id,updated_time,participants,messages.limit(20){id,message,from,created_time}',
+          limit: 50,
+          access_token: token,
+        },
+        timeout: 20000,
+      });
+      items = convRes.data?.data || [];
+    } catch (err) {
+      if (platform === 'messenger') throw err;
+      console.warn('[Sync] Instagram conversations not available:', err.response?.data?.error?.message || err.message);
+      continue;
+    }
+    const shopIds = new Set([pageId, igUserId].filter(Boolean));
 
     for (const conv of items) {
       const participants = conv.participants?.data || [];
-      const customer = participants.find((p) => p.id !== pageId) || participants[0];
+      const customer = participants.find((p) => !shopIds.has(p.id)) || participants[0];
       if (!customer?.id) continue;
 
-      const session = getOrCreateSession('messenger', customer.id, customer.name || 'FB Customer');
-      if (customer.name) session.customerName = customer.name;
+      const session = getOrCreateSession(platform, customer.id, customer.name || customer.username || 'Customer');
+      if (customer.name || customer.username) session.customerName = customer.name || customer.username;
 
       const msgs = (conv.messages?.data || []).slice().reverse();
       if (msgs.length > 0) {
         session.history = msgs
           .filter((m) => m.message)
           .map((m) => {
-            const isPage = m.from?.id === pageId;
+            const isPage = shopIds.has(m.from?.id);
             return {
               role: isPage ? 'model' : 'user',
               text: m.message,
@@ -3128,6 +3261,7 @@ app.post('/api/sync-facebook', async (req, res) => {
         session.lastInteractionAt = lastTs ? new Date(lastTs).getTime() : Date.now();
         syncedCount++;
       }
+    }
     }
 
     saveData();
