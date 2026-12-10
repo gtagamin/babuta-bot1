@@ -1523,10 +1523,29 @@
             pill(data.aiReplyEnabled, 'চালু', 'বন্ধ') +
             ` <span class="ml-2 text-[11px] text-zinc-500 dark:text-white/55">Groq key: <b>${data.groqKeyCount || 0}টা</b> · Gemini key: <b>${data.geminiKeyCount || 0}টা</b>${
               data.geminiKeysResting ? ` (${data.geminiKeysResting}টা লিমিট শেষে বিশ্রামে)` : ''
-            }</span>`)
+            }</span>` +
+            (data.saveMode
+              ? `<div class="mt-1 text-[11px] text-zinc-500 dark:text-white/55">আজ Gemini খরচ: <b>${data.saveMode.usedPct}%</b> · সেভ মোড ${
+                  data.saveMode.active
+                    ? '<b class="text-amber-500">চালু — লেখা মেসেজ Groq দিচ্ছে, Gemini শুধু ছবি/ভয়েসে</b>'
+                    : 'বন্ধ'
+                } · চালু হবে যখন খরচ ≥ <input type="number" min="10" max="100" value="${
+                  data.saveMode.threshold || 80
+                }" onchange="saveGeminiThreshold(this)" class="w-14 px-1 py-0.5 rounded border border-zinc-300 dark:border-white/15 bg-transparent text-center" />%</div>`
+              : ''))
       );
     }
     setInterval(() => { if (!document.hidden) loadChannelStatus(); }, 20000);
+    async function saveGeminiThreshold(el) {
+      const v = Math.min(100, Math.max(10, Number(el.value) || 80));
+      try {
+        await fetch('/api/settings', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ geminiSaveModeAt: v }) });
+        showToast('সেভ মোড সেট হয়েছে: ' + v + '%');
+        loadChannelStatus();
+      } catch {
+        showToast('সেভ হয়নি', 'error');
+      }
+    }
     async function copyLoginLink(btn) {
       const el = btn.parentElement.querySelector('.LOGIN_LINK_BOX');
       try {

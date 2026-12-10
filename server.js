@@ -290,6 +290,24 @@ function orderedGroqKeys() {
   return [...keys.filter((k) => (groqKeyCooldown.get(k) || 0) <= now), ...keys.filter((k) => (groqKeyCooldown.get(k) || 0) > now)];
 }
 
+// ---- Gemini "save mode" --------------------------------------------------------
+// When today's Gemini use passes the threshold (default 80% of all keys' free limit),
+// plain text messages are answered by Groq, and the remaining Gemini quota is kept
+// for what only Gemini can do: customer photos and voice messages.
+function geminiSaveMode() {
+  const keys = getGeminiKeys();
+  if (!keys.length || !getGroqKeys().length) return { active: false, usedPct: 0, threshold: 0 };
+  const u = ensureTodayUsage();
+  const limit = ((u.limits && u.limits.geminiFlash) || 500) + ((u.limits && u.limits.geminiFlashLite) || 1000);
+  const total = limit * keys.length;
+  const used = (u.geminiFlash || 0) + (u.geminiFlashLite || 0);
+  const usedPct = total > 0 ? Math.round((used / total) * 100) : 0;
+  const threshold = Math.min(100, Math.max(0, Number(db.settings.geminiSaveModeAt ?? process.env.GEMINI_SAVE_MODE_AT ?? 80) || 80));
+  const now = Date.now();
+  const allResting = keys.every((k) => (geminiKeyCooldown.get(k) || 0) > now);
+  return { active: usedPct >= threshold || allResting, usedPct, threshold, allResting };
+}
+
 function pickGeminiKey() {
   return orderedGeminiKeys()[0] || '';
 }
@@ -1118,8 +1136,25 @@ async function generateAiSalesReply({
   let rawText = '';
   let usedEngine = GEMINI_MODEL;
 
+  // Save mode: text-only message + Gemini nearly used up -> Groq answers, Gemini kept for photos/voice.
+  if (apiKey && groqKey && !imagePart && !audioPart) {
+    const save = geminiSaveMode();
+    if (save.active) {
+      try {
+        rawText = (await callGroqFallback(systemInstruction, userPrompt)) || '';
+        if (rawText) {
+          usedEngine = 'groq-llama-3.3-70b';
+          console.log(`[AI Save Mode] Gemini used ${save.usedPct}% today — text answered by Groq, Gemini kept for photos/voice.`);
+        }
+      } catch (gErr) {
+        console.warn('[AI Save Mode] Groq failed, using Gemini instead:', String(gErr.message || '').slice(0, 100));
+        rawText = '';
+      }
+    }
+  }
+
   // Layer 1 & 2: Gemini 2.5 Flash -> automatic fallback to Gemini 2.5 Flash-Lite
-  if (apiKey) {
+  if (apiKey && !rawText) {
     const geminiModels = [GEMINI_MODEL, 'gemini-2.5-flash-lite'];
     let lastErr = null;
 
@@ -1167,7 +1202,7 @@ async function generateAiSalesReply({
     }
 
     if (lastErr && !rawText) throw lastErr;
-  } else if (groqKey) {
+  } else if (groqKey && !rawText) {
     rawText = await callGroqFallback(systemInstruction, userPrompt);
     usedEngine = 'groq-llama-3.3-70b';
   }
@@ -3137,11 +3172,12 @@ app.post('/api/settings', (req, res) => {
     'vapiApiKey',
     'vapiPhoneNumberId',
     'appSecret',
+    'geminiSaveModeAt',
   ];
 
   for (const key of allowedKeys) {
     if (incoming[key] !== undefined) {
-      if (['dhakaDeliveryCharge', 'outsideDhakaDeliveryCharge', 'followUpMinutes'].includes(key)) {
+      if (['dhakaDeliveryCharge', 'outsideDhakaDeliveryCharge', 'followUpMinutes', 'geminiSaveModeAt'].includes(key)) {
         db.settings[key] = Number(incoming[key]) || 0;
       } else if (['aiReplyEnabled', 'voiceReplyEnabled', 'commentReplyEnabled', 'autoSteadfast', 'autoAnswerCalls', 'autoHideNegativeComments'].includes(key)) {
         db.settings[key] = Boolean(incoming[key]);
@@ -4452,6 +4488,7 @@ app.get('/api/channels/status', (req, res) => {
     geminiKeyCount: getGeminiKeys().length,
     geminiKeysResting: getGeminiKeys().filter((k) => (geminiKeyCooldown.get(k) || 0) > Date.now()).length,
     groqKeyCount: getGroqKeys().length,
+    saveMode: geminiSaveMode(),
     channels,
     whatsapp: { state: wa.state, connected: wa.connected, me: wa.me, repliesToday: wa.repliesToday },
     waLinkKey: db.settings.waLinkKey || '',
