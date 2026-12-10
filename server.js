@@ -1396,19 +1396,48 @@ async function handleAiAction(aiResult, channel, senderId) {
 // CHANNEL SENDERS (MESSENGER, FB COMMENTS, INSTAGRAM, WHATSAPP)
 // ============================================================================
 
+// Botcake owns Messenger/Instagram threads (it runs the AI bridge). When the owner replies
+// from the dashboard, the bot briefly takes control of the thread, sends, and gives it back
+// to Botcake so the AI keeps working.
+const BOTCAKE_APP_ID = process.env.BOTCAKE_APP_ID || '556376998159104';
+
+function isThreadControlError(err) {
+  const e = err && err.response && err.response.data && err.response.data.error;
+  const msg = String((e && e.message) || (err && err.message) || '');
+  return /another app is controlling this thread|thread owner|controlling this thread/i.test(msg) || (e && e.code === 10 && e.error_subcode === 2018300);
+}
+
+async function sendWithThreadControl(recipientId, messagePayload, token, { platform = 'messenger', messagingType = 'RESPONSE' } = {}) {
+  const url = `https://graph.facebook.com/${GRAPH_API_VERSION}/me/messages`;
+  const body = platform === 'instagram'
+    ? { recipient: { id: recipientId }, message: messagePayload }
+    : { messaging_type: messagingType, recipient: { id: recipientId }, message: messagePayload };
+  try {
+    return await axios.post(url, body, { params: { access_token: token }, timeout: 15000 });
+  } catch (err) {
+    if (!isThreadControlError(err)) throw err;
+    const ctl = (path, extra = {}) =>
+      axios.post(
+        `https://graph.facebook.com/${GRAPH_API_VERSION}/me/${path}`,
+        { recipient: { id: recipientId }, ...extra },
+        { params: { access_token: token, ...(platform === 'instagram' ? { platform: 'instagram' } : {}) }, timeout: 15000 }
+      );
+    await ctl('take_thread_control', { metadata: 'owner reply from dashboard' });
+    try {
+      return await axios.post(url, body, { params: { access_token: token }, timeout: 15000 });
+    } finally {
+      // Give the conversation back to Botcake so the AI keeps answering.
+      await ctl('pass_thread_control', { target_app_id: BOTCAKE_APP_ID, metadata: 'back to bot' }).catch((e) =>
+        console.warn('[Handover] pass back failed:', e.response?.data?.error?.message || e.message)
+      );
+    }
+  }
+}
+
 async function sendMessengerText(psid, text) {
   const token = getEffectiveKey('fbPageToken', 'FB_PAGE_TOKEN');
   if (!token) throw new Error('Facebook Page Access Token not configured');
-
-  await axios.post(
-    `https://graph.facebook.com/${GRAPH_API_VERSION}/me/messages`,
-    {
-      messaging_type: 'RESPONSE',
-      recipient: { id: psid },
-      message: { text: String(text).slice(0, 1990) },
-    },
-    { params: { access_token: token }, timeout: 15000 }
-  );
+  await sendWithThreadControl(psid, { text: String(text).slice(0, 1990) }, token, { platform: 'messenger' });
 }
 
 async function sendMessengerAudio(psid, audioUrl) {
@@ -1616,32 +1645,17 @@ async function sendFbCommentPrivateReply(commentId, text, productForPhotos = nul
 }
 
 async function sendInstagramMessage(igUserId, text, imageUrl = null) {
+  // The Page token (with Instagram permissions) sends Instagram DMs; the old IG token is a fallback.
   const token =
-    getEffectiveKey('igAccessToken', 'IG_ACCESS_TOKEN') ||
-    getEffectiveKey('fbPageToken', 'FB_PAGE_TOKEN');
+    getEffectiveKey('fbPageToken', 'FB_PAGE_TOKEN') ||
+    getEffectiveKey('igAccessToken', 'IG_ACCESS_TOKEN');
   if (!token) throw new Error('Instagram Access Token not configured');
 
   if (text) {
-    await axios.post(
-      `https://graph.facebook.com/${GRAPH_API_VERSION}/me/messages`,
-      {
-        recipient: { id: igUserId },
-        message: { text: String(text).slice(0, 1000) },
-      },
-      { params: { access_token: token }, timeout: 15000 }
-    );
+    await sendWithThreadControl(igUserId, { text: String(text).slice(0, 1000) }, token, { platform: 'instagram' });
   }
   if (imageUrl) {
-    await axios.post(
-      `https://graph.facebook.com/${GRAPH_API_VERSION}/me/messages`,
-      {
-        recipient: { id: igUserId },
-        message: {
-          attachment: { type: 'image', payload: { url: imageUrl } },
-        },
-      },
-      { params: { access_token: token }, timeout: 15000 }
-    );
+    await sendWithThreadControl(igUserId, { attachment: { type: 'image', payload: { url: imageUrl } } }, token, { platform: 'instagram' });
   }
 }
 
