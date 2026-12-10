@@ -2501,7 +2501,10 @@ function makeAdminToken(password) {
 }
 
 function isValidAdminToken(token) {
-  if (!token || !getAdminPassword()) return false;
+  if (!token) return false;
+  // The shop's secret link key also opens the dashboard (no password needed).
+  if (db.settings.waLinkKey && token === db.settings.waLinkKey) return true;
+  if (!getAdminPassword()) return false;
   return token === makeAdminToken(getAdminPassword());
 }
 
@@ -4332,6 +4335,12 @@ app.post('/wa-link/logout', async (req, res) => {
 
 app.get('/api/wa-web/status', (req, res) => {
   res.json({ success: true, ...waWeb.getStatus(), qr: undefined });
+});
+
+// New dashboard
+app.get('/panel', (req, res) => {
+  res.set('Cache-Control', 'no-store');
+  res.sendFile(path.join(__dirname, 'public', 'panel.html'));
 });
 
 // Fallback to SPA
