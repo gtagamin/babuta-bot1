@@ -4333,14 +4333,40 @@ app.post('/wa-link/logout', async (req, res) => {
   res.redirect(`/wa-link?token=${encodeURIComponent(String(req.query.token))}`);
 });
 
+app.get('/api/channels/status', (req, res) => {
+  const channels = {};
+  for (const ch of ['messenger', 'instagram', 'fb_comment', 'whatsapp']) {
+    channels[ch] = { chats: 0, lastIncomingAt: 0, lastReplyAt: 0 };
+  }
+  for (const sess of Object.values(db.sessions || {})) {
+    const c = channels[sess.channel];
+    if (!c) continue;
+    c.chats += 1;
+    for (const h of sess.history || []) {
+      const t = new Date(h.timestamp).getTime() || 0;
+      if (h.role === 'user') c.lastIncomingAt = Math.max(c.lastIncomingAt, t);
+      else c.lastReplyAt = Math.max(c.lastReplyAt, t);
+    }
+  }
+  const wa = waWeb.getStatus();
+  res.json({
+    success: true,
+    aiReplyEnabled: Boolean(db.settings.aiReplyEnabled),
+    channels,
+    whatsapp: { state: wa.state, connected: wa.connected, me: wa.me, repliesToday: wa.repliesToday },
+    waLinkKey: db.settings.waLinkKey || '',
+  });
+});
+
 app.get('/api/wa-web/status', (req, res) => {
   res.json({ success: true, ...waWeb.getStatus(), qr: undefined });
 });
 
 // New dashboard
+// One dashboard only: the main one at "/". Keep /panel links working.
 app.get('/panel', (req, res) => {
-  res.set('Cache-Control', 'no-store');
-  res.sendFile(path.join(__dirname, 'public', 'panel.html'));
+  const q = req.query.token ? `?token=${encodeURIComponent(String(req.query.token))}` : '';
+  res.redirect('/' + q);
 });
 
 // Fallback to SPA

@@ -257,6 +257,18 @@
       <!-- TAB 0: OVERVIEW & ANALYTICS (Presswayy Bento Grid)               -->
       <!-- ================================================================ -->
       <section id="tab-overview" class="tab-panel space-y-6">
+
+        <!-- Live channel connections (Botcake + WhatsApp linked device) -->
+        <div class="bg-white dark:bg-white/[0.04] border border-zinc-200/80 dark:border-white/10 rounded-2xl p-5">
+          <div class="flex flex-wrap items-center justify-between gap-2 mb-4">
+            <div>
+              <h3 class="font-display text-sm font-bold">চ্যানেল কানেকশন — লাইভ অবস্থা</h3>
+              <p class="text-xs text-zinc-500 dark:text-white/50 mt-0.5">কোন চ্যানেলে বট চালু আছে, আর শেষ কখন মেসেজ এসেছে/উত্তর গেছে।</p>
+            </div>
+            <span class="CHANNEL_AI_PILL text-xs"></span>
+          </div>
+          <div class="CHANNEL_GRID grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3"></div>
+        </div>
         <!-- KPI Bento Row -->
         <div class="grid grid-cols-2 lg:grid-cols-4 gap-4">
           <div class="rounded-2xl p-5 bg-white dark:bg-white/[0.04] border border-zinc-200/80 dark:border-white/10 hover:border-accent-500/40 transition">
@@ -1078,6 +1090,18 @@
       <!-- TAB 5: API, STEADFAST & DELIVERY                                 -->
       <!-- ================================================================ -->
       <section id="tab-settings" class="tab-panel hidden space-y-5">
+
+        <!-- Live channel connections (Botcake + WhatsApp linked device) -->
+        <div class="bg-white dark:bg-white/[0.04] border border-zinc-200/80 dark:border-white/10 rounded-2xl p-5">
+          <div class="flex flex-wrap items-center justify-between gap-2 mb-4">
+            <div>
+              <h3 class="font-display text-sm font-bold">চ্যানেল কানেকশন — লাইভ অবস্থা</h3>
+              <p class="text-xs text-zinc-500 dark:text-white/50 mt-0.5">কোন চ্যানেলে বট চালু আছে, আর শেষ কখন মেসেজ এসেছে/উত্তর গেছে।</p>
+            </div>
+            <span class="CHANNEL_AI_PILL text-xs"></span>
+          </div>
+          <div class="CHANNEL_GRID grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3"></div>
+        </div>
         <div class="bg-white dark:bg-white/[0.04] border border-accent-500/30 rounded-2xl p-5 space-y-4">
           <div>
             <h2 class="font-display text-sm font-bold">Meta Webhook Connection</h2>
@@ -1214,6 +1238,20 @@
   </div>
 
   <script>
+    // Secret link login: /?token=... saves the key and opens the dashboard (no password needed).
+    (function () {
+      try {
+        const u = new URL(location.href);
+        const t = u.searchParams.get('token') || u.searchParams.get('key');
+        if (t) {
+          localStorage.setItem('babuta_admin_token', t);
+          u.searchParams.delete('token');
+          u.searchParams.delete('key');
+          history.replaceState(null, '', u.pathname + (u.search || '') + u.hash);
+        }
+      } catch (_) {}
+    })();
+
     // Automatically attach Admin Auth Token to every /api/* fetch call
     const _origFetch = window.fetch.bind(window);
     window.fetch = function (input, init = {}) {
@@ -1422,6 +1460,67 @@
       });
     }
 
+
+    // ---- Live channel connections card ----
+    function chAgo(ts) {
+      if (!ts) return 'এখনো না';
+      const d = Date.now() - ts;
+      if (d < 60e3) return 'এইমাত্র';
+      if (d < 3600e3) return Math.floor(d / 60e3) + ' মিনিট আগে';
+      if (d < 86400e3) return Math.floor(d / 3600e3) + ' ঘণ্টা আগে';
+      return Math.floor(d / 86400e3) + ' দিন আগে';
+    }
+    async function loadChannelStatus() {
+      let data;
+      try {
+        const res = await fetch('/api/channels/status');
+        data = await res.json();
+        if (!data || data.success === false) return;
+      } catch {
+        return;
+      }
+      const pill = (ok, okText, badText) =>
+        `<span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-semibold ${
+          ok ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400' : 'bg-red-500/15 text-red-600 dark:text-red-400'
+        }"><span class="w-1.5 h-1.5 rounded-full bg-current"></span>${ok ? okText : badText}</span>`;
+      const c = data.channels || {};
+      const wa = data.whatsapp || {};
+      const items = [
+        { name: 'Facebook Messenger', via: 'Botcake → আপনার AI', ok: true, okText: 'চালু', stat: c.messenger },
+        { name: 'Instagram DM', via: 'Botcake → আপনার AI (@babutashop420)', ok: true, okText: 'চালু', stat: c.instagram },
+        { name: 'FB + IG কমেন্ট', via: 'Botcake অটো রিপ্লাই + ইনবক্স', ok: true, okText: 'চালু', stat: c.fb_comment },
+        {
+          name: 'WhatsApp',
+          via: wa.connected ? 'লিংক করা ফোন: ' + (wa.me || '') : 'ফোন লিংক করা নেই',
+          ok: Boolean(wa.connected),
+          okText: 'কানেক্টেড',
+          badText: wa.state === 'starting' || wa.state === 'closed' ? 'সংযোগ হচ্ছে…' : 'লিংক নেই',
+          stat: c.whatsapp,
+          extra: `<a href="/wa-link?token=${encodeURIComponent(data.waLinkKey || '')}" target="_blank" class="inline-block mt-2 px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-semibold">${
+            wa.connected ? 'WhatsApp লিংক পেজ' : 'QR স্ক্যান করে লিংক করুন'
+          }</a>${wa.connected ? `<div class="text-[11px] text-zinc-500 dark:text-white/50 mt-1">আজ WhatsApp রিপ্লাই: ${wa.repliesToday || 0}</div>` : ''}`,
+        },
+      ];
+      const html = items
+        .map((it) => {
+          const st = it.stat || {};
+          return `<div class="rounded-xl border border-zinc-200/80 dark:border-white/10 p-3.5 bg-zinc-50/60 dark:bg-white/[0.03]">
+            <div class="flex items-center justify-between gap-2"><span class="text-sm font-semibold">${it.name}</span>${pill(it.ok, it.okText, it.badText || 'বন্ধ')}</div>
+            <div class="text-[11px] text-zinc-500 dark:text-white/50 mt-1">${it.via}</div>
+            <div class="text-[11px] mt-2 space-y-0.5 text-zinc-600 dark:text-white/65">
+              <div>শেষ মেসেজ এসেছে: <b>${chAgo(st.lastIncomingAt)}</b></div>
+              <div>শেষ উত্তর গেছে: <b>${chAgo(st.lastReplyAt)}</b></div>
+              <div>মোট চ্যাট: <b>${st.chats || 0}</b></div>
+            </div>${it.extra || ''}</div>`;
+        })
+        .join('');
+      document.querySelectorAll('.CHANNEL_GRID').forEach((el) => (el.innerHTML = html));
+      document.querySelectorAll('.CHANNEL_AI_PILL').forEach(
+        (el) => (el.innerHTML = 'AI অটো রিপ্লাই: ' + pill(data.aiReplyEnabled, 'চালু', 'বন্ধ'))
+      );
+    }
+    setInterval(() => { if (!document.hidden) loadChannelStatus(); }, 20000);
+
     async function loadState(silent = false) {
       try {
         const res = await fetch('/api/state');
@@ -1430,6 +1529,7 @@
           selectedConvKey = appState.conversations[0].key;
         }
         renderAll();
+        loadChannelStatus();
       } catch {
         if (!silent) showToast('Server connection error', 'error');
       }
@@ -2160,7 +2260,7 @@
         { label: 'Facebook Messenger', count: ch.messenger || 0 },
         { label: 'FB Post Comments', count: ch.fb_comment || 0 },
         { label: 'Instagram DM', count: ch.instagram || 0 },
-        { label: 'WhatsApp Cloud', count: ch.whatsapp || 0 },
+        { label: 'WhatsApp', count: ch.whatsapp || 0 },
       ];
       document.getElementById('channelBreakdown').innerHTML = items
         .map((it) => {
