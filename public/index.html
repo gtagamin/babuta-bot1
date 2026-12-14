@@ -39,7 +39,23 @@
     };
   </script>
   <style>
-    body { font-family: 'Inter', 'Hind Siliguri', system-ui, sans-serif; -webkit-font-smoothing: antialiased; }
+    body {
+      font-family: 'Inter', 'Hind Siliguri', system-ui, sans-serif; -webkit-font-smoothing: antialiased;
+      background:
+        radial-gradient(1100px 650px at 8% -8%, rgba(251,146,60,0.16), transparent 60%),
+        radial-gradient(900px 600px at 100% 0%, rgba(16,185,129,0.12), transparent 55%),
+        radial-gradient(900px 700px at 50% 100%, rgba(14,165,233,0.10), transparent 55%),
+        #F7F6F3;
+      background-attachment: fixed;
+    }
+    html.dark body {
+      background:
+        radial-gradient(1100px 650px at 8% -8%, rgba(251,146,60,0.10), transparent 60%),
+        radial-gradient(900px 600px at 100% 0%, rgba(16,185,129,0.08), transparent 55%),
+        radial-gradient(900px 700px at 50% 100%, rgba(14,165,233,0.08), transparent 55%),
+        #1C1B19;
+      background-attachment: fixed;
+    }
     h1, h2, h3, .font-display { font-family: 'Plus Jakarta Sans', 'Hind Siliguri', sans-serif; }
     ::-webkit-scrollbar { width: 5px; height: 5px; }
     ::-webkit-scrollbar-track { background: transparent; }
@@ -56,11 +72,26 @@
       --shadow-card: 0 1px 2px rgba(0,0,0,0.35), 0 10px 26px -14px rgba(0,0,0,0.55);
       --shadow-card-hover: 0 2px 6px rgba(0,0,0,0.4), 0 20px 38px -16px rgba(0,0,0,0.65);
     }
+    /* Glass (frosted) card look */
     .ui-card {
+      background: rgba(255,255,255,0.58) !important;
+      -webkit-backdrop-filter: blur(22px) saturate(180%);
+      backdrop-filter: blur(22px) saturate(180%);
+      border-color: rgba(255,255,255,0.65) !important;
       box-shadow: var(--shadow-card);
-      transition: box-shadow .25s ease, transform .25s ease, border-color .25s ease;
+      transition: box-shadow .25s ease, transform .25s ease, border-color .25s ease, background-color .25s ease;
+    }
+    html.dark .ui-card {
+      background: rgba(35,34,31,0.55) !important;
+      border-color: rgba(255,255,255,0.08) !important;
     }
     .ui-card:hover { box-shadow: var(--shadow-card-hover); transform: translateY(-2px); }
+    .glass-surface {
+      background: rgba(255,255,255,0.55) !important;
+      -webkit-backdrop-filter: blur(24px) saturate(180%);
+      backdrop-filter: blur(24px) saturate(180%);
+    }
+    html.dark .glass-surface { background: rgba(28,27,25,0.55) !important; }
     .ui-stat-card { position: relative; overflow: hidden; }
     .ui-stat-card::before {
       content: ''; position: absolute; inset: 0 0 auto 0; height: 3px;
@@ -75,7 +106,7 @@
     html.dark .toggle-pill { background: linear-gradient(180deg, rgba(255,255,255,0.02), rgba(255,255,255,0)); }
   </style>
 </head>
-<body class="bg-[#F7F6F3] dark:bg-warm-950 text-zinc-900 dark:text-[#F5F4F0] min-h-screen flex">
+<body class="text-zinc-900 dark:text-[#F5F4F0] min-h-screen flex">
 
   <!-- Locked: open with the secret link -->
   <div id="authLockScreen" class="hidden fixed inset-0 z-50 bg-[#F7F6F3] dark:bg-warm-950 flex items-center justify-center p-4">
@@ -118,7 +149,7 @@
   <div id="toast" class="fixed bottom-5 right-5 z-50 hidden max-w-sm px-4 py-3 rounded-2xl shadow-2xl border text-xs font-medium transition-all"></div>
 
   <!-- Left Sidebar (Presswayy Warm Charcoal Aesthetic) -->
-  <aside class="w-64 shrink-0 bg-white dark:bg-warm-900 border-r border-zinc-200/80 dark:border-white/10 hidden md:flex flex-col justify-between sticky top-0 h-screen">
+  <aside class="w-64 shrink-0 glass-surface border-r border-white/50 dark:border-white/10 hidden md:flex flex-col justify-between sticky top-0 h-screen">
     <div>
       <!-- Brand Wordmark -->
       <div class="h-16 px-5 flex items-center gap-3 border-b border-zinc-200/70 dark:border-white/10">
@@ -234,7 +265,7 @@
   <div class="flex-1 flex flex-col min-w-0">
 
     <!-- Top Header Bar -->
-    <header class="h-16 sticky top-0 z-20 bg-white/90 dark:bg-warm-950/90 backdrop-blur-md border-b border-zinc-200/80 dark:border-white/10 px-4 sm:px-6 flex items-center justify-between gap-3">
+    <header class="h-16 sticky top-0 z-20 glass-surface backdrop-blur-xl border-b border-white/50 dark:border-white/10 px-4 sm:px-6 flex items-center justify-between gap-3">
       <div class="flex items-center gap-3">
         <select onchange="switchTab(this.value)" id="mobileNav" class="md:hidden bg-zinc-100 dark:bg-warm-900 text-xs font-medium rounded-lg px-2.5 py-1.5 border border-zinc-200 dark:border-white/10">
           <option value="overview">Overview</option>
@@ -251,31 +282,37 @@
         <h1 id="pageTitle" class="hidden md:block font-display text-base font-bold tracking-tight text-zinc-900 dark:text-white">Overview</h1>
       </div>
 
-      <!-- Master Toggles + Presswayy-style বাংলা/EN Switch -->
+      <!-- Master Toggles (collapsed into one menu to cut header clutter) + বাংলা/EN Switch -->
       <div class="flex items-center gap-2 sm:gap-2.5">
+        <!-- Quick AI on/off stays visible; everything else lives in the ⚙️ menu -->
         <label class="toggle-pill flex items-center gap-2 px-2.5 py-1.5 rounded-xl border border-zinc-200 dark:border-white/10 bg-zinc-50 dark:bg-white/[0.04] cursor-pointer select-none hover:border-accent-500/40 transition">
           <span class="text-xs font-medium text-zinc-700 dark:text-white/80">AI</span>
           <input id="toggleAiReply" onchange="saveAllSettings(true)" type="checkbox" class="sr-only peer" />
           <div class="w-8 h-4.5 bg-zinc-300 dark:bg-white/15 rounded-full peer peer-checked:bg-accent-500 relative transition-colors after:content-[''] after:absolute after:top-0.5 after:left-0.5 after:bg-white after:rounded-full after:h-3.5 after:w-3.5 after:transition-all peer-checked:after:translate-x-3.5"></div>
         </label>
 
-        <label class="toggle-pill flex items-center gap-2 px-2.5 py-1.5 rounded-xl border border-zinc-200 dark:border-white/10 bg-zinc-50 dark:bg-white/[0.04] cursor-pointer select-none hover:border-accent-500/40 transition">
-          <span class="text-xs font-medium text-zinc-700 dark:text-white/80">Voice</span>
-          <input id="toggleVoiceReply" onchange="saveAllSettings(true)" type="checkbox" class="sr-only peer" />
-          <div class="w-8 h-4.5 bg-zinc-300 dark:bg-white/15 rounded-full peer peer-checked:bg-accent-500 relative transition-colors after:content-[''] after:absolute after:top-0.5 after:left-0.5 after:bg-white after:rounded-full after:h-3.5 after:w-3.5 after:transition-all peer-checked:after:translate-x-3.5"></div>
-        </label>
-
-        <label class="hidden lg:toggle-pill flex items-center gap-2 px-2.5 py-1.5 rounded-xl border border-zinc-200 dark:border-white/10 bg-zinc-50 dark:bg-white/[0.04] cursor-pointer select-none hover:border-accent-500/40 transition">
-          <span class="text-xs font-medium text-zinc-700 dark:text-white/80">Comments</span>
-          <input id="toggleCommentReply" onchange="saveAllSettings(true)" type="checkbox" class="sr-only peer" />
-          <div class="w-8 h-4.5 bg-zinc-300 dark:bg-white/15 rounded-full peer peer-checked:bg-accent-500 relative transition-colors after:content-[''] after:absolute after:top-0.5 after:left-0.5 after:bg-white after:rounded-full after:h-3.5 after:w-3.5 after:transition-all peer-checked:after:translate-x-3.5"></div>
-        </label>
-
-        <label class="hidden xl:toggle-pill flex items-center gap-2 px-2.5 py-1.5 rounded-xl border border-zinc-200 dark:border-white/10 bg-zinc-50 dark:bg-white/[0.04] cursor-pointer select-none hover:border-accent-500/40 transition">
-          <span class="text-xs font-medium text-zinc-700 dark:text-white/80">Auto Steadfast</span>
-          <input id="toggleAutoSteadfast" onchange="saveAllSettings(true)" type="checkbox" class="sr-only peer" />
-          <div class="w-8 h-4.5 bg-zinc-300 dark:bg-white/15 rounded-full peer peer-checked:bg-accent-500 relative transition-colors after:content-[''] after:absolute after:top-0.5 after:left-0.5 after:bg-white after:rounded-full after:h-3.5 after:w-3.5 after:transition-all peer-checked:after:translate-x-3.5"></div>
-        </label>
+        <div class="relative">
+          <button id="headerSettingsBtn" type="button" onclick="document.getElementById('headerSettingsMenu').classList.toggle('hidden')" class="flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border border-zinc-200 dark:border-white/10 bg-zinc-50 dark:bg-white/[0.04] hover:border-accent-500/40 transition text-xs font-medium text-zinc-700 dark:text-white/80">
+            <span>⚙️</span><span class="hidden sm:inline">আরও</span>
+          </button>
+          <div id="headerSettingsMenu" class="hidden absolute right-0 mt-2 w-60 ui-card rounded-2xl border border-zinc-200/80 dark:border-white/10 p-2 space-y-1 z-30">
+            <label class="flex items-center justify-between gap-2 px-2.5 py-2 rounded-xl hover:bg-zinc-100/70 dark:hover:bg-white/[0.06] cursor-pointer select-none">
+              <span class="text-xs font-medium text-zinc-700 dark:text-white/80">Voice</span>
+              <input id="toggleVoiceReply" onchange="saveAllSettings(true)" type="checkbox" class="sr-only peer" />
+              <div class="w-8 h-4.5 bg-zinc-300 dark:bg-white/15 rounded-full peer peer-checked:bg-accent-500 relative transition-colors after:content-[''] after:absolute after:top-0.5 after:left-0.5 after:bg-white after:rounded-full after:h-3.5 after:w-3.5 after:transition-all peer-checked:after:translate-x-3.5"></div>
+            </label>
+            <label class="flex items-center justify-between gap-2 px-2.5 py-2 rounded-xl hover:bg-zinc-100/70 dark:hover:bg-white/[0.06] cursor-pointer select-none">
+              <span class="text-xs font-medium text-zinc-700 dark:text-white/80">Comments</span>
+              <input id="toggleCommentReply" onchange="saveAllSettings(true)" type="checkbox" class="sr-only peer" />
+              <div class="w-8 h-4.5 bg-zinc-300 dark:bg-white/15 rounded-full peer peer-checked:bg-accent-500 relative transition-colors after:content-[''] after:absolute after:top-0.5 after:left-0.5 after:bg-white after:rounded-full after:h-3.5 after:w-3.5 after:transition-all peer-checked:after:translate-x-3.5"></div>
+            </label>
+            <label class="flex items-center justify-between gap-2 px-2.5 py-2 rounded-xl hover:bg-zinc-100/70 dark:hover:bg-white/[0.06] cursor-pointer select-none">
+              <span class="text-xs font-medium text-zinc-700 dark:text-white/80">Auto Steadfast</span>
+              <input id="toggleAutoSteadfast" onchange="saveAllSettings(true)" type="checkbox" class="sr-only peer" />
+              <div class="w-8 h-4.5 bg-zinc-300 dark:bg-white/15 rounded-full peer peer-checked:bg-accent-500 relative transition-colors after:content-[''] after:absolute after:top-0.5 after:left-0.5 after:bg-white after:rounded-full after:h-3.5 after:w-3.5 after:transition-all peer-checked:after:translate-x-3.5"></div>
+            </label>
+          </div>
+        </div>
 
         <!-- Presswayy-style Instant Language Toggle -->
         <button id="langToggleBtn" onclick="toggleLanguage()" class="px-3 py-1.5 rounded-xl border border-zinc-200 dark:border-white/15 text-xs font-semibold text-zinc-700 dark:text-white/85 hover:bg-zinc-100 dark:hover:bg-white/[0.06] transition">
@@ -452,6 +489,7 @@
                   <div id="activeCustomerName" class="text-sm font-semibold truncate">Select a conversation</div>
                   <div id="activeCustomerMeta" class="text-[11px] text-zinc-500 dark:text-white/45 truncate">Messenger • Instagram • WhatsApp</div>
                 </div>
+                <button id="btnRefreshChat" onclick="refreshChatNow(this)" title="নতুন মেসেজ আছে কিনা এখনই চেক করুন" class="shrink-0 w-7 h-7 rounded-lg border border-zinc-200 dark:border-white/15 flex items-center justify-center text-xs text-zinc-500 dark:text-white/60 hover:border-accent-500 hover:text-accent-500 transition">🔄</button>
               </div>
 
               <div id="activeChatControls" class="hidden flex-wrap items-center gap-1.5">
@@ -1549,6 +1587,7 @@
 
     function switchTab(tab) {
       currentTab = tab;
+      try { localStorage.setItem('babuta_last_tab', tab); } catch (_) {}
       const titles = {
         overview: uiLang === 'bn' ? 'ওভারভিউ ও রিপোর্ট' : 'Overview & Analytics',
         inbox: uiLang === 'bn' ? 'লাইভ কাস্টমার ইনবক্স' : 'Live Customer Inbox',
@@ -1982,14 +2021,25 @@
       try {
         const res = await fetch('/api/state');
         appState = await res.json();
-        if (!selectedConvKey && appState.conversations?.length > 0) {
-          selectedConvKey = appState.conversations[0].key;
+        if (!selectedConvKey) {
+          let saved = null;
+          try { saved = localStorage.getItem('babuta_last_conv'); } catch (_) {}
+          const list = appState.conversations || [];
+          if (saved && list.some((c) => c.key === saved)) selectedConvKey = saved;
+          else if (list.length > 0) selectedConvKey = list[0].key;
         }
         renderAll();
         loadChannelStatus();
         try { renderPromoAndSms(); } catch (_) {}
       } catch {
         if (!silent) showToast('Server connection error', 'error');
+      }
+    }
+
+    async function refreshChatNow(btn) {
+      if (btn) { btn.classList.add('animate-spin'); btn.disabled = true; }
+      try { await loadState(true); } finally {
+        if (btn) { btn.classList.remove('animate-spin'); btn.disabled = false; }
       }
     }
 
@@ -2848,6 +2898,7 @@
 
     function selectConversation(key) {
       selectedConvKey = key;
+      try { localStorage.setItem('babuta_last_conv', key); } catch (_) {}
       markConvSeen(key);
       renderInboxList();
       renderActiveConversation();
@@ -4006,7 +4057,15 @@
     }
 
     applyLanguage();
-    switchTab('overview');
+    // Reopen the tab (and chat) the owner had open before refresh instead of always jumping to Overview.
+    let bootTab = 'overview';
+    try {
+      const t = localStorage.getItem('babuta_last_tab');
+      if (t && document.getElementById('tab-' + t)) bootTab = t;
+      const savedConv = localStorage.getItem('babuta_last_conv');
+      if (savedConv) selectedConvKey = savedConv;
+    } catch (_) {}
+    switchTab(bootTab);
     setInboxFilter('all');
     setChannelFilter('all');
     setTimeout(() => {
@@ -4014,9 +4073,18 @@
       if (s && s.value === 'babuta_secret_2026') { s.value = ''; renderInboxList(); }
     }, 500);
     checkAdminSession().then((ok) => { if (ok) loadState(); });
+    // Close the header "⚙️ আরও" menu on an outside click.
+    document.addEventListener('click', (e) => {
+      const menu = document.getElementById('headerSettingsMenu');
+      const btn = document.getElementById('headerSettingsBtn');
+      if (!menu || menu.classList.contains('hidden')) return;
+      if (!menu.contains(e.target) && e.target !== btn && !btn?.contains(e.target)) {
+        menu.classList.add('hidden');
+      }
+    });
     setInterval(() => {
       if (localStorage.getItem('babuta_admin_token')) loadState(true);
-    }, 5000);
+    }, 3000);
   </script>
 </body>
 </html>
