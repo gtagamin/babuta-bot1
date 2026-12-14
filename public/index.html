@@ -148,6 +148,12 @@
   <!-- Toast -->
   <div id="toast" class="fixed bottom-5 right-5 z-50 hidden max-w-sm px-4 py-3 rounded-2xl shadow-2xl border text-xs font-medium transition-all"></div>
 
+  <!-- Universal Bangla voice-to-text: tap any text box, then tap this mic, speak — text is typed in for you. -->
+  <div id="voiceMicWrap" class="fixed bottom-5 left-5 z-[60] flex flex-col items-start gap-2">
+    <div id="voiceMicHint" class="hidden max-w-[220px] ui-card rounded-xl px-3 py-2 text-[11px] leading-snug bg-white dark:bg-warm-900 border border-zinc-200 dark:border-white/10 shadow-lg"></div>
+    <button id="voiceMicBtn" type="button" onclick="toggleVoiceMic()" title="বাংলায় বলুন, লেখা হয়ে যাবে" class="w-12 h-12 rounded-full bg-accent-500 hover:bg-accent-600 text-white text-xl flex items-center justify-center shadow-xl shadow-accent-500/30 transition active:scale-95">🎤</button>
+  </div>
+
   <!-- Left Sidebar (Presswayy Warm Charcoal Aesthetic) -->
   <aside class="w-64 shrink-0 glass-surface border-r border-white/50 dark:border-white/10 hidden md:flex flex-col justify-between sticky top-0 h-screen">
     <div>
@@ -1578,6 +1584,117 @@
 
     function escapeHtml(str) {
       return String(str || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+    }
+
+    // ---- Universal Bangla voice-to-text (owner dictates instead of typing) ----
+    // Remembers the last text field the owner tapped, so the floating mic knows
+    // where to type — works in the chat composer, comment replies, product-edit
+    // form fields, campaign text, anywhere there is a text box.
+    let __voiceLastField = null;
+    document.addEventListener('focusin', (e) => {
+      const t = e.target;
+      if (t && (t.tagName === 'TEXTAREA' || (t.tagName === 'INPUT' && /^(text|search)$/.test(t.type || 'text')) || t.isContentEditable)) {
+        if (t.id !== 'voiceMicBtn') __voiceLastField = t;
+      }
+    });
+
+    let __voiceRecognition = null;
+    let __voiceListening = false;
+    let __voiceBaseText = '';
+
+    function __voiceSupported() {
+      return 'webkitSpeechRecognition' in window || 'SpeechRecognition' in window;
+    }
+
+    function __voiceSetHint(text, show) {
+      const hint = document.getElementById('voiceMicHint');
+      if (!hint) return;
+      hint.textContent = text || '';
+      hint.classList.toggle('hidden', !show);
+    }
+
+    function __voiceInsert(field, text) {
+      if (!field || !text) return;
+      if (typeof field.selectionStart === 'number') {
+        const start = field.selectionStart, end = field.selectionEnd;
+        const before = field.value.slice(0, start);
+        const after = field.value.slice(end);
+        const needsSpace = before && !/\s$/.test(before);
+        const insert = (needsSpace ? ' ' : '') + text;
+        field.value = before + insert + after;
+        const pos = (before + insert).length;
+        field.selectionStart = field.selectionEnd = pos;
+      } else {
+        field.value = (field.value ? field.value + ' ' : '') + text;
+      }
+      field.dispatchEvent(new Event('input', { bubbles: true }));
+      field.dispatchEvent(new Event('change', { bubbles: true }));
+    }
+
+    function toggleVoiceMic() {
+      if (!__voiceSupported()) {
+        showToast('এই ব্রাউজারে ভয়েস টাইপ সাপোর্ট নেই — Chrome ব্রাউজার ব্যবহার করুন', 'error');
+        return;
+      }
+      const btn = document.getElementById('voiceMicBtn');
+      if (__voiceListening) {
+        __voiceRecognition?.stop();
+        return;
+      }
+      const field = __voiceLastField;
+      if (!field || !document.body.contains(field)) {
+        showToast('আগে যেখানে লিখতে চান সেই বক্সে একবার ক্লিক করুন, তারপর মাইকে চাপুন', 'error');
+        return;
+      }
+      const SR = window.webkitSpeechRecognition || window.SpeechRecognition;
+      const rec = new SR();
+      __voiceRecognition = rec;
+      rec.lang = 'bn-BD';
+      rec.continuous = true;
+      rec.interimResults = true;
+      __voiceBaseText = field.value || '';
+
+      rec.onstart = () => {
+        __voiceListening = true;
+        btn.classList.add('animate-pulse', 'ring-4', 'ring-red-400/50');
+        btn.classList.replace('bg-accent-500', 'bg-red-500');
+        __voiceSetHint('🎙️ শুনছি... বাংলায় বলুন', true);
+      };
+      rec.onresult = (ev) => {
+        let finalText = '';
+        let interim = '';
+        for (let i = ev.resultIndex; i < ev.results.length; i++) {
+          const r = ev.results[i];
+          if (r.isFinal) finalText += r[0].transcript;
+          else interim += r[0].transcript;
+        }
+        if (finalText) {
+          __voiceInsert(field, finalText.trim());
+          __voiceBaseText = field.value;
+        }
+        __voiceSetHint('🎙️ ' + (interim || 'শুনছি...'), true);
+      };
+      rec.onerror = (ev) => {
+        if (ev.error === 'not-allowed' || ev.error === 'service-not-allowed') {
+          showToast('মাইক্রোফোন ব্যবহারের অনুমতি দিন (ব্রাউজারের সেটিংসে)', 'error');
+        } else if (ev.error !== 'no-speech' && ev.error !== 'aborted') {
+          showToast('ভয়েস শনাক্ত করতে সমস্যা হচ্ছে, আবার চেষ্টা করুন', 'error');
+        }
+      };
+      rec.onend = () => {
+        __voiceListening = false;
+        btn.classList.remove('animate-pulse', 'ring-4', 'ring-red-400/50');
+        btn.classList.replace('bg-red-500', 'bg-accent-500');
+        __voiceSetHint('', false);
+        field.focus();
+      };
+      try { rec.start(); } catch (_) {}
+    }
+
+    // Hide the mic entirely on a browser that can't do speech recognition at all.
+    if (!__voiceSupported()) {
+      const w = document.getElementById('voiceMicWrap');
+      if (w) w.classList.add('hidden');
     }
 
     function formatTime(isoOrMs) {
