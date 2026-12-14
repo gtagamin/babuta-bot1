@@ -889,6 +889,27 @@
                 </div>
               </div>
 
+              <!-- SEPARATE PANEL: OWNER WRITES/DICTATES IN HIS OWN WORDS (no ChatGPT, no JSON) -->
+              <div class="rounded-2xl p-4 bg-emerald-500/[0.08] border border-emerald-500/30 space-y-3">
+                <div class="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <div class="text-xs font-bold text-emerald-600 dark:text-emerald-400">✍️ নিজের ভাষায় লিখুন বা মাইকে বলুন (Auto-Fill)</div>
+                    <p class="text-[11px] text-zinc-600 dark:text-white/60">এখানে স্বাভাবিক বাংলায় নিজের মতো লিখুন বা 🎤 মাইক বাটনে চেপে বলুন — যেমন: "২টা নিলে ১৫০০ টাকা, ডেলিভারি ফ্রি"। ChatGPT লাগবে না, নিচের বাটনে চাপলেই সঠিক জায়গায় বসে যাবে।</p>
+                  </div>
+                  <button type="button" onclick="toggleOwnWordsBox()" class="px-3 py-1.5 rounded-xl border border-emerald-500/40 text-emerald-600 dark:text-emerald-400 text-xs font-semibold hover:bg-emerald-500/10 transition shrink-0">
+                    ✍️ লিখতে শুরু করুন
+                  </button>
+                </div>
+                <div id="ownWordsWrap" class="hidden space-y-2 pt-1">
+                  <textarea id="ownWordsInput" rows="4" placeholder="এখানে ক্লিক করে টাইপ করুন, অথবা নিচে-বামের 🎤 মাইকে চেপে বাংলায় বলুন — যা মনে আসে স্বাভাবিকভাবে লিখুন/বলুন..." class="w-full bg-white dark:bg-warm-950 border border-emerald-500/30 rounded-xl px-3 py-2 text-sm focus:outline-none focus:border-emerald-500"></textarea>
+                  <div class="flex justify-end">
+                    <button type="button" onclick="applyOwnWordsAutoFill(this)" class="px-4 py-1.5 rounded-xl bg-emerald-500 hover:bg-emerald-600 text-white text-xs font-bold transition">
+                      ⚡ আমার লেখা থেকে অটো-ফিল করো
+                    </button>
+                  </div>
+                </div>
+              </div>
+
               <!-- SECTION 1: IDENTITY -->
               <div id="sec-1" class="rounded-2xl p-5 bg-zinc-50/70 dark:bg-white/[0.03] border border-zinc-200/70 dark:border-white/10 space-y-4">
                 <div class="text-xs font-bold uppercase tracking-wider text-accent-500">Section 1 — Identity &amp; Classification (প্রোডাক্ট পরিচিতি)</div>
@@ -3641,6 +3662,40 @@
         document.getElementById('chatgptPasteWrap').classList.add('hidden');
         document.getElementById('chatgptRawInput').value = '';
         showToast('✨ সব ৭টা সেকশন অটো-ফিল হয়ে গেছে! এখন ছবি অ্যাড করে Save চাপুন।');
+      } catch (err) {
+        showToast(err.message, 'error');
+      } finally {
+        btn.disabled = false;
+        btn.textContent = orig;
+      }
+    }
+
+    function toggleOwnWordsBox() {
+      document.getElementById('ownWordsWrap').classList.toggle('hidden');
+      document.getElementById('ownWordsInput').focus();
+    }
+
+    // Separate from the ChatGPT box: the owner types or dictates (🎤) in his own plain
+    // Bangla words, no JSON needed — same AI text-parser underneath, only sets fields
+    // it actually recognized, so this never erases something already filled in.
+    async function applyOwnWordsAutoFill(btn) {
+      const raw = document.getElementById('ownWordsInput').value.trim();
+      if (!raw) return showToast('আগে বক্সে লিখুন বা মাইকে বলুন', 'error');
+      const orig = btn.textContent;
+      btn.disabled = true;
+      btn.textContent = 'বসানো হচ্ছে...';
+      try {
+        const res = await fetch('/api/parse-product-text', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ rawText: raw }),
+        });
+        const data = await res.json();
+        if (!res.ok || !data.success) throw new Error(data.error || 'Could not parse');
+        populateProductFieldsFromData(data.data);
+        document.getElementById('ownWordsWrap').classList.add('hidden');
+        document.getElementById('ownWordsInput').value = '';
+        showToast('✨ আপনার লেখা থেকে সঠিক জায়গায় বসে গেছে! Save চাপার আগে একবার চেক করে নিন।');
       } catch (err) {
         showToast(err.message, 'error');
       } finally {
