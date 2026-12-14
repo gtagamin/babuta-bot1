@@ -45,6 +45,34 @@
     ::-webkit-scrollbar-track { background: transparent; }
     ::-webkit-scrollbar-thumb { background: rgba(255,255,255,0.14); border-radius: 9999px; }
     html:not(.dark) ::-webkit-scrollbar-thumb { background: #d4d4d8; }
+
+    /* ---- Visual polish pass (depth, hover, focus) ---- */
+    :root {
+      --shadow-card: 0 1px 2px rgba(20,20,19,0.05), 0 10px 26px -14px rgba(20,20,19,0.14);
+      --shadow-card-hover: 0 2px 6px rgba(20,20,19,0.07), 0 20px 38px -16px rgba(20,20,19,0.20);
+      --stat-accent: #ea580c;
+    }
+    html.dark {
+      --shadow-card: 0 1px 2px rgba(0,0,0,0.35), 0 10px 26px -14px rgba(0,0,0,0.55);
+      --shadow-card-hover: 0 2px 6px rgba(0,0,0,0.4), 0 20px 38px -16px rgba(0,0,0,0.65);
+    }
+    .ui-card {
+      box-shadow: var(--shadow-card);
+      transition: box-shadow .25s ease, transform .25s ease, border-color .25s ease;
+    }
+    .ui-card:hover { box-shadow: var(--shadow-card-hover); transform: translateY(-2px); }
+    .ui-stat-card { position: relative; overflow: hidden; }
+    .ui-stat-card::before {
+      content: ''; position: absolute; inset: 0 0 auto 0; height: 3px;
+      background: linear-gradient(90deg, var(--stat-accent), color-mix(in srgb, var(--stat-accent) 15%, transparent));
+    }
+    button, .flt-btn, .chf-btn, select, input[type="text"], input[type="search"] {
+      transition: background-color .18s ease, border-color .18s ease, color .18s ease, box-shadow .18s ease, transform .1s ease;
+    }
+    button:active { transform: scale(0.97); }
+    :focus-visible { outline: 2px solid #ea580c; outline-offset: 2px; border-radius: 8px; }
+    .toggle-pill { background: linear-gradient(180deg, rgba(0,0,0,0.015), rgba(0,0,0,0)); }
+    html.dark .toggle-pill { background: linear-gradient(180deg, rgba(255,255,255,0.02), rgba(255,255,255,0)); }
   </style>
 </head>
 <body class="bg-[#F7F6F3] dark:bg-warm-950 text-zinc-900 dark:text-[#F5F4F0] min-h-screen flex">
@@ -225,25 +253,25 @@
 
       <!-- Master Toggles + Presswayy-style বাংলা/EN Switch -->
       <div class="flex items-center gap-2 sm:gap-2.5">
-        <label class="flex items-center gap-2 px-2.5 py-1.5 rounded-xl border border-zinc-200 dark:border-white/10 bg-zinc-50 dark:bg-white/[0.04] cursor-pointer select-none">
+        <label class="toggle-pill flex items-center gap-2 px-2.5 py-1.5 rounded-xl border border-zinc-200 dark:border-white/10 bg-zinc-50 dark:bg-white/[0.04] cursor-pointer select-none hover:border-accent-500/40 transition">
           <span class="text-xs font-medium text-zinc-700 dark:text-white/80">AI</span>
           <input id="toggleAiReply" onchange="saveAllSettings(true)" type="checkbox" class="sr-only peer" />
           <div class="w-8 h-4.5 bg-zinc-300 dark:bg-white/15 rounded-full peer peer-checked:bg-accent-500 relative transition-colors after:content-[''] after:absolute after:top-0.5 after:left-0.5 after:bg-white after:rounded-full after:h-3.5 after:w-3.5 after:transition-all peer-checked:after:translate-x-3.5"></div>
         </label>
 
-        <label class="flex items-center gap-2 px-2.5 py-1.5 rounded-xl border border-zinc-200 dark:border-white/10 bg-zinc-50 dark:bg-white/[0.04] cursor-pointer select-none">
+        <label class="toggle-pill flex items-center gap-2 px-2.5 py-1.5 rounded-xl border border-zinc-200 dark:border-white/10 bg-zinc-50 dark:bg-white/[0.04] cursor-pointer select-none hover:border-accent-500/40 transition">
           <span class="text-xs font-medium text-zinc-700 dark:text-white/80">Voice</span>
           <input id="toggleVoiceReply" onchange="saveAllSettings(true)" type="checkbox" class="sr-only peer" />
           <div class="w-8 h-4.5 bg-zinc-300 dark:bg-white/15 rounded-full peer peer-checked:bg-accent-500 relative transition-colors after:content-[''] after:absolute after:top-0.5 after:left-0.5 after:bg-white after:rounded-full after:h-3.5 after:w-3.5 after:transition-all peer-checked:after:translate-x-3.5"></div>
         </label>
 
-        <label class="hidden lg:flex items-center gap-2 px-2.5 py-1.5 rounded-xl border border-zinc-200 dark:border-white/10 bg-zinc-50 dark:bg-white/[0.04] cursor-pointer select-none">
+        <label class="hidden lg:toggle-pill flex items-center gap-2 px-2.5 py-1.5 rounded-xl border border-zinc-200 dark:border-white/10 bg-zinc-50 dark:bg-white/[0.04] cursor-pointer select-none hover:border-accent-500/40 transition">
           <span class="text-xs font-medium text-zinc-700 dark:text-white/80">Comments</span>
           <input id="toggleCommentReply" onchange="saveAllSettings(true)" type="checkbox" class="sr-only peer" />
           <div class="w-8 h-4.5 bg-zinc-300 dark:bg-white/15 rounded-full peer peer-checked:bg-accent-500 relative transition-colors after:content-[''] after:absolute after:top-0.5 after:left-0.5 after:bg-white after:rounded-full after:h-3.5 after:w-3.5 after:transition-all peer-checked:after:translate-x-3.5"></div>
         </label>
 
-        <label class="hidden xl:flex items-center gap-2 px-2.5 py-1.5 rounded-xl border border-zinc-200 dark:border-white/10 bg-zinc-50 dark:bg-white/[0.04] cursor-pointer select-none">
+        <label class="hidden xl:toggle-pill flex items-center gap-2 px-2.5 py-1.5 rounded-xl border border-zinc-200 dark:border-white/10 bg-zinc-50 dark:bg-white/[0.04] cursor-pointer select-none hover:border-accent-500/40 transition">
           <span class="text-xs font-medium text-zinc-700 dark:text-white/80">Auto Steadfast</span>
           <input id="toggleAutoSteadfast" onchange="saveAllSettings(true)" type="checkbox" class="sr-only peer" />
           <div class="w-8 h-4.5 bg-zinc-300 dark:bg-white/15 rounded-full peer peer-checked:bg-accent-500 relative transition-colors after:content-[''] after:absolute after:top-0.5 after:left-0.5 after:bg-white after:rounded-full after:h-3.5 after:w-3.5 after:transition-all peer-checked:after:translate-x-3.5"></div>
@@ -254,8 +282,8 @@
           বাংলা
         </button>
 
-        <button onclick="saveAllSettings()" class="px-3.5 py-1.5 rounded-xl bg-accent-500 hover:bg-accent-600 text-white text-xs font-semibold shadow-sm shadow-accent-500/20 transition">
-          Save All
+        <button onclick="saveAllSettings()" class="px-4 py-1.5 rounded-xl bg-gradient-to-b from-accent-400 to-accent-600 hover:from-accent-400 hover:to-accent-500 text-white text-xs font-semibold shadow-md shadow-accent-500/25 transition active:scale-95">
+          ✓ Save All
         </button>
       </div>
     </header>
@@ -268,17 +296,25 @@
       <!-- ================================================================ -->
       <section id="tab-overview" class="tab-panel space-y-6">
         <!-- Login link (save it once; opens the dashboard without a password) -->
-        <div class="bg-accent-500/10 border border-accent-500/30 rounded-2xl p-4">
-          <div class="text-sm font-bold mb-1">🔗 আপনার লগইন লিংক</div>
-          <p class="text-xs text-zinc-500 dark:text-white/55 mb-2">এই লিংক দিয়েই ড্যাশবোর্ড খুলবেন — কোনো পাসওয়ার্ড লাগবে না। কপি করে নিরাপদ জায়গায় সেভ রাখুন, কাউকে দেবেন না।</p>
-          <div class="flex gap-2">
-            <input type="text" readonly class="LOGIN_LINK_BOX w-full bg-white dark:bg-white/[0.05] border border-zinc-200 dark:border-white/10 rounded-xl px-3 py-2 text-xs font-mono" value="লোড হচ্ছে…" onclick="this.select()" />
-            <button type="button" onclick="copyLoginLink(this)" class="px-4 py-2 rounded-xl bg-accent-500 hover:bg-accent-600 text-white text-xs font-semibold whitespace-nowrap">কপি</button>
+        <div class="ui-card relative overflow-hidden rounded-2xl p-4 sm:p-5 border border-accent-500/25 bg-gradient-to-br from-accent-500/[0.08] via-white to-white dark:from-accent-500/[0.12] dark:via-warm-900 dark:to-warm-900">
+          <div class="flex items-start gap-3">
+            <span class="shrink-0 w-10 h-10 rounded-xl bg-accent-500/15 text-accent-500 dark:text-accent-400 flex items-center justify-center text-lg">🔗</span>
+            <div class="min-w-0 flex-1">
+              <div class="flex items-center gap-2 mb-0.5">
+                <span class="text-sm font-bold font-display">আপনার লগইন লিংক</span>
+                <span class="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-accent-500/15 text-accent-500 dark:text-accent-400">🔒 গোপন</span>
+              </div>
+              <p class="text-xs text-zinc-500 dark:text-white/55 mb-3">এই লিংক দিয়েই ড্যাশবোর্ড খুলবেন — কোনো পাসওয়ার্ড লাগবে না। কপি করে নিরাপদ জায়গায় সেভ রাখুন, কাউকে দেবেন না।</p>
+              <div class="flex gap-2">
+                <input type="text" readonly class="LOGIN_LINK_BOX w-full bg-white dark:bg-white/[0.06] border border-zinc-200 dark:border-white/10 rounded-xl px-3 py-2.5 text-xs font-mono shadow-inner" value="লোড হচ্ছে…" onclick="this.select()" />
+                <button type="button" onclick="copyLoginLink(this)" class="px-4 py-2.5 rounded-xl bg-accent-500 hover:bg-accent-600 text-white text-xs font-semibold whitespace-nowrap transition active:scale-95">কপি</button>
+              </div>
+            </div>
           </div>
         </div>
 
         <!-- Live channel connections (Botcake + WhatsApp linked device) -->
-        <div class="bg-white dark:bg-white/[0.04] border border-zinc-200/80 dark:border-white/10 rounded-2xl p-5">
+        <div class="ui-card bg-white dark:bg-white/[0.04] border border-zinc-200/80 dark:border-white/10 rounded-2xl p-5">
           <div class="flex flex-wrap items-center justify-between gap-2 mb-4">
             <div>
               <h3 class="font-display text-sm font-bold">চ্যানেল কানেকশন — লাইভ অবস্থা</h3>
@@ -290,7 +326,7 @@
         </div>
         <!-- KPI Bento Row -->
         <div class="grid grid-cols-2 lg:grid-cols-4 gap-4">
-          <div class="rounded-2xl p-5 bg-white dark:bg-white/[0.04] border border-zinc-200/80 dark:border-white/10 hover:border-accent-500/40 transition">
+          <div style="--stat-accent:#ea580c" class="rounded-2xl p-5 ui-stat-card ui-card bg-white dark:bg-white/[0.04] border border-zinc-200/80 dark:border-white/10 hover:border-accent-500/40 transition">
             <div class="flex items-center justify-between">
               <span class="text-xs font-medium text-zinc-500 dark:text-white/55" data-i18n="kpi_revenue">Active COD Revenue</span>
               <span class="w-8 h-8 rounded-xl bg-accent-500/15 text-accent-500 dark:text-accent-400 flex items-center justify-center text-sm font-bold">৳</span>
@@ -298,7 +334,7 @@
             <div id="statCodValue" class="font-display text-2xl sm:text-3xl font-bold mt-2 tracking-tight">৳0</div>
           </div>
 
-          <div class="rounded-2xl p-5 bg-white dark:bg-white/[0.04] border border-zinc-200/80 dark:border-white/10 hover:border-accent-500/40 transition">
+          <div style="--stat-accent:#f59e0b" class="rounded-2xl p-5 ui-stat-card ui-card bg-white dark:bg-white/[0.04] border border-zinc-200/80 dark:border-white/10 hover:border-accent-500/40 transition">
             <div class="flex items-center justify-between">
               <span class="text-xs font-medium text-zinc-500 dark:text-white/55" data-i18n="kpi_orders">Total Orders</span>
               <span class="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-accent-500/15 text-accent-500 dark:text-accent-400" id="statConvPill">0% conv.</span>
@@ -306,15 +342,15 @@
             <div id="statTotalOrders" class="font-display text-2xl sm:text-3xl font-bold mt-2 tracking-tight">0</div>
           </div>
 
-          <div class="rounded-2xl p-5 bg-white dark:bg-white/[0.04] border border-zinc-200/80 dark:border-white/10 hover:border-accent-500/40 transition">
+          <div style="--stat-accent:#0ea5e9" class="rounded-2xl p-5 ui-stat-card ui-card bg-white dark:bg-white/[0.04] border border-zinc-200/80 dark:border-white/10 hover:border-accent-500/40 transition">
             <div class="flex items-center justify-between">
               <span class="text-xs font-medium text-zinc-500 dark:text-white/55" data-i18n="kpi_steadfast">Sent to Steadfast</span>
-              <span class="w-8 h-8 rounded-xl bg-white/5 text-zinc-400 flex items-center justify-center text-xs">🚚</span>
+              <span class="w-8 h-8 rounded-xl bg-sky-500/15 text-sky-500 flex items-center justify-center text-xs">🚚</span>
             </div>
             <div id="statSteadfast" class="font-display text-2xl sm:text-3xl font-bold mt-2 tracking-tight">0</div>
           </div>
 
-          <div class="rounded-2xl p-5 bg-white dark:bg-white/[0.04] border border-zinc-200/80 dark:border-white/10 hover:border-accent-500/40 transition">
+          <div style="--stat-accent:#10b981" class="rounded-2xl p-5 ui-stat-card ui-card bg-white dark:bg-white/[0.04] border border-zinc-200/80 dark:border-white/10 hover:border-accent-500/40 transition">
             <div class="flex items-center justify-between">
               <span class="text-xs font-medium text-zinc-500 dark:text-white/55" data-i18n="kpi_chats">Customer Chats</span>
               <span class="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-emerald-500/15 text-emerald-500">24/7 Live</span>
@@ -324,7 +360,7 @@
         </div>
 
         <!-- API Quota & Daily Customer Capacity Tracker -->
-        <div class="rounded-2xl p-5 bg-white dark:bg-white/[0.04] border border-zinc-200/80 dark:border-white/10 space-y-4">
+        <div class="rounded-2xl p-5 ui-card bg-white dark:bg-white/[0.04] border border-zinc-200/80 dark:border-white/10 space-y-4">
           <div class="flex flex-wrap items-center justify-between gap-3">
             <div>
               <h2 class="font-display text-sm font-bold flex items-center gap-2">
@@ -350,7 +386,7 @@
 
         <!-- 7-Day Sales Chart + Channel Breakdown -->
         <div class="grid grid-cols-1 lg:grid-cols-12 gap-5">
-          <div class="lg:col-span-8 rounded-2xl p-5 bg-white dark:bg-white/[0.04] border border-zinc-200/80 dark:border-white/10 space-y-4">
+          <div class="lg:col-span-8 rounded-2xl p-5 ui-card bg-white dark:bg-white/[0.04] border border-zinc-200/80 dark:border-white/10 space-y-4">
             <div class="flex items-center justify-between">
               <div>
                 <h2 class="font-display text-sm font-bold" data-i18n="chart_title">Last 7 Days Order Activity</h2>
@@ -361,7 +397,7 @@
             <div id="salesBarChart" class="h-48 flex items-end justify-between gap-2 pt-4"></div>
           </div>
 
-          <div class="lg:col-span-4 rounded-2xl p-5 bg-white dark:bg-white/[0.04] border border-zinc-200/80 dark:border-white/10 flex flex-col justify-between space-y-4">
+          <div class="lg:col-span-4 rounded-2xl p-5 ui-card bg-white dark:bg-white/[0.04] border border-zinc-200/80 dark:border-white/10 flex flex-col justify-between space-y-4">
             <div>
               <h2 class="font-display text-sm font-bold">Omnichannel Breakdown</h2>
               <p class="text-xs text-zinc-500 dark:text-white/45 mt-0.5">Active conversations by channel</p>
@@ -379,7 +415,7 @@
       <!-- TAB 1: LIVE OMNICHANNEL INBOX + AI CHAT SUMMARY + CRM            -->
       <!-- ================================================================ -->
       <section id="tab-inbox" class="tab-panel hidden">
-        <div class="bg-white dark:bg-warm-900 border border-zinc-200/80 dark:border-white/10 rounded-2xl overflow-hidden grid grid-cols-1 lg:grid-cols-12 h-[660px]">
+        <div class="ui-card bg-white dark:bg-warm-900 border border-zinc-200/80 dark:border-white/10 rounded-2xl overflow-hidden grid grid-cols-1 lg:grid-cols-12 h-[660px]">
 
           <!-- Left Column -->
           <div class="lg:col-span-4 border-r border-zinc-200/80 dark:border-white/10 flex flex-col min-h-0">
@@ -488,7 +524,7 @@
       <!-- TAB 1A: FACEBOOK COMMENTS HUB (REPLY + PRIVATE INBOX DM + HIDE)  -->
       <!-- ================================================================ -->
       <section id="tab-comments" class="tab-panel hidden space-y-5">
-        <div class="bg-white dark:bg-white/[0.04] border border-zinc-200/80 dark:border-white/10 rounded-2xl p-5 space-y-4">
+        <div class="ui-card bg-white dark:bg-white/[0.04] border border-zinc-200/80 dark:border-white/10 rounded-2xl p-5 space-y-4">
           <div class="flex flex-wrap items-center justify-between gap-3">
             <div>
               <h2 class="font-display text-base font-bold">💬 ফেসবুক কমেন্ট ম্যানেজার (Comments Hub)</h2>
@@ -529,7 +565,7 @@
         <div class="grid grid-cols-1 lg:grid-cols-12 gap-6">
 
           <!-- Left: Smart Audience Filter & Matched Customers -->
-          <div class="lg:col-span-5 bg-white dark:bg-white/[0.04] border border-zinc-200/80 dark:border-white/10 rounded-2xl p-5 space-y-4">
+          <div class="lg:col-span-5 ui-card bg-white dark:bg-white/[0.04] border border-zinc-200/80 dark:border-white/10 rounded-2xl p-5 space-y-4">
             <div class="flex items-center justify-between">
               <h2 class="font-display text-sm font-bold">১. কাকে পাঠাবেন</h2>
               <span id="cmpMatchedCount" class="px-2.5 py-0.5 rounded-full text-xs font-bold bg-accent-500/15 text-accent-500">0 Matched</span>
@@ -586,7 +622,7 @@
 
           <!-- Right: Bulk Message Composer + Templates + History -->
           <div class="lg:col-span-7 space-y-5">
-            <div class="bg-white dark:bg-white/[0.04] border border-zinc-200/80 dark:border-white/10 rounded-2xl p-5 space-y-4">
+            <div class="ui-card bg-white dark:bg-white/[0.04] border border-zinc-200/80 dark:border-white/10 rounded-2xl p-5 space-y-4">
               <div class="flex flex-wrap items-center justify-between gap-2">
                 <h2 class="font-display text-sm font-bold">২. কী লিখবেন</h2>
                 <div class="flex flex-wrap gap-1.5">
@@ -631,7 +667,7 @@
             </div>
 
             <!-- Sent Campaign History -->
-            <div class="bg-white dark:bg-white/[0.04] border border-zinc-200/80 dark:border-white/10 rounded-2xl p-5 space-y-3">
+            <div class="ui-card bg-white dark:bg-white/[0.04] border border-zinc-200/80 dark:border-white/10 rounded-2xl p-5 space-y-3">
               <h3 class="font-display text-sm font-bold">আগে যা পাঠানো হয়েছে</h3>
               <div id="cmpHistoryList" class="space-y-2 text-xs"></div>
             </div>
@@ -640,7 +676,7 @@
         <h2 class="font-display text-sm font-bold pt-2">আরো টুল</h2>
         <!-- Promo codes · SMS · Community -->
         <div class="grid grid-cols-1 xl:grid-cols-3 gap-5">
-          <div class="bg-white dark:bg-white/[0.04] border border-zinc-200/80 dark:border-white/10 rounded-2xl p-5 space-y-3">
+          <div class="ui-card bg-white dark:bg-white/[0.04] border border-zinc-200/80 dark:border-white/10 rounded-2xl p-5 space-y-3">
             <h3 class="font-display text-sm font-bold">🎟️ প্রোমো কোড</h3>
             <p class="text-[11px] text-zinc-500 dark:text-white/50">কাস্টমার কোডটা লিখলে বট নিজেই ছাড় দিয়ে অর্ডারের দাম কমাবে।</p>
             <div class="grid grid-cols-2 gap-2">
@@ -654,7 +690,7 @@
             <div id="promoList" class="space-y-1.5"></div>
           </div>
 
-          <div class="bg-white dark:bg-white/[0.04] border border-zinc-200/80 dark:border-white/10 rounded-2xl p-5 space-y-3">
+          <div class="ui-card bg-white dark:bg-white/[0.04] border border-zinc-200/80 dark:border-white/10 rounded-2xl p-5 space-y-3">
             <h3 class="font-display text-sm font-bold">📱 ফোনে SMS পাঠান</h3>
             <p class="text-[11px] text-zinc-500 dark:text-white/50">অর্ডারের ফোন নম্বরে SMS যাবে (Alpha SMS)। ইংরেজি/Banglish-এ লিখলে খরচ কম — বাংলায় একটা SMS-এ ৭০ অক্ষর, ইংরেজিতে ১৬০।</p>
             <select id="smsAudience" onchange="updateSmsInfo()" class="w-full bg-zinc-50 dark:bg-white/[0.05] border border-zinc-200 dark:border-white/10 rounded-xl px-2 py-2 text-xs">
@@ -680,7 +716,7 @@
             <button onclick="sendSms(this, false)" class="w-full py-2 rounded-xl bg-accent-500 hover:bg-accent-600 text-white text-xs font-semibold">সবাইকে SMS পাঠান</button>
           </div>
 
-          <div class="bg-white dark:bg-white/[0.04] border border-zinc-200/80 dark:border-white/10 rounded-2xl p-5 space-y-3">
+          <div class="ui-card bg-white dark:bg-white/[0.04] border border-zinc-200/80 dark:border-white/10 rounded-2xl p-5 space-y-3">
             <h3 class="font-display text-sm font-bold">👨‍👩‍👧 WhatsApp কমিউনিটি</h3>
             <p class="text-[11px] text-zinc-500 dark:text-white/50">লিংক দিলে অর্ডার কনফার্ম হওয়ার পর বট কাস্টমারকে কমিউনিটিতে যোগ দিতে বলবে — রিভিউ দেখা/দেওয়া, অন্য বাবা-মায়ের সাথে কথা, আগে অফার পাওয়া।</p>
             <input id="communityLinkInput" placeholder="https://chat.whatsapp.com/..." class="w-full bg-zinc-50 dark:bg-white/[0.05] border border-zinc-200 dark:border-white/10 rounded-xl px-3 py-2 text-xs font-mono" />
@@ -718,7 +754,7 @@
           </div>
         </div>
 
-        <div class="bg-white dark:bg-white/[0.04] border border-zinc-200/80 dark:border-white/10 rounded-2xl overflow-hidden">
+        <div class="ui-card bg-white dark:bg-white/[0.04] border border-zinc-200/80 dark:border-white/10 rounded-2xl overflow-hidden">
           <div class="overflow-x-auto">
             <table class="w-full text-left border-collapse text-sm">
               <thead>
@@ -1042,7 +1078,7 @@
       <section id="tab-training" class="tab-panel hidden">
         <div class="grid grid-cols-1 lg:grid-cols-12 gap-6">
           <div class="lg:col-span-5 space-y-5">
-            <div class="bg-white dark:bg-white/[0.04] border border-zinc-200/80 dark:border-white/10 rounded-2xl p-5 space-y-4">
+            <div class="ui-card bg-white dark:bg-white/[0.04] border border-zinc-200/80 dark:border-white/10 rounded-2xl p-5 space-y-4">
               <div class="flex items-center justify-between">
                 <h2 id="trainFormTitle" class="font-display text-sm font-bold">Train AI: Add Q&amp;A Rule</h2>
                 <button id="btnCancelTrain" onclick="resetTrainingForm()" class="hidden text-xs text-accent-500">Cancel</button>
@@ -1059,7 +1095,7 @@
               <button onclick="saveTrainingRule()" class="w-full py-2.5 rounded-xl bg-accent-500 hover:bg-accent-600 text-white text-sm font-semibold transition">Save Rule</button>
             </div>
 
-            <div class="bg-white dark:bg-white/[0.04] border border-zinc-200/80 dark:border-white/10 rounded-2xl p-5 space-y-3">
+            <div class="ui-card bg-white dark:bg-white/[0.04] border border-zinc-200/80 dark:border-white/10 rounded-2xl p-5 space-y-3">
               <h3 class="font-display text-sm font-bold">General AI Behavior Notes</h3>
               <textarea id="setCustomInstructions" rows="4" placeholder="অতিরিক্ত নিয়ম, অফার বা শোরুম ঠিকানা..." class="w-full bg-zinc-50 dark:bg-white/[0.05] border border-zinc-200 dark:border-white/10 rounded-xl px-3 py-2 text-sm focus:outline-none focus:border-accent-500"></textarea>
               <button onclick="saveAllSettings()" class="px-4 py-2 rounded-xl bg-accent-500 hover:bg-accent-600 text-white text-xs font-semibold transition">Save Notes</button>
@@ -1106,7 +1142,7 @@
           </div>
 
           <!-- Right: Presswayy-style Content Inspector Panel -->
-          <div class="lg:col-span-4 bg-white dark:bg-white/[0.04] border border-zinc-200/80 dark:border-white/10 rounded-2xl p-5 space-y-4 h-fit sticky top-20">
+          <div class="lg:col-span-4 ui-card bg-white dark:bg-white/[0.04] border border-zinc-200/80 dark:border-white/10 rounded-2xl p-5 space-y-4 h-fit sticky top-20">
             <div class="flex items-center justify-between">
               <h3 class="font-display text-sm font-bold">Content Inspector</h3>
               <button id="btnDeleteContent" onclick="deleteSelectedContent()" class="hidden text-xs text-red-400 hover:underline">Delete</button>
@@ -1150,7 +1186,7 @@
 
         <!-- Sub 1: Chat Summaries Hub -->
         <div id="insight-summaries" class="insight-sub space-y-3">
-          <div class="bg-white dark:bg-white/[0.04] border border-zinc-200/80 dark:border-white/10 rounded-2xl overflow-hidden">
+          <div class="ui-card bg-white dark:bg-white/[0.04] border border-zinc-200/80 dark:border-white/10 rounded-2xl overflow-hidden">
             <div class="px-5 py-3.5 border-b border-zinc-200/70 dark:border-white/10">
               <h3 class="font-display text-sm font-bold">প্রতিটা চ্যাটের ছোট্ট AI সামারি</h3>
               <p class="text-xs text-zinc-500 dark:text-white/45">পুরো চ্যাট না পড়েই এক লাইনে বুঝে নিন কে কী চেয়েছেন ও এরপর কী করতে হবে।</p>
@@ -1166,7 +1202,7 @@
 
         <!-- Sub 3: Activity Log -->
         <div id="insight-activity" class="insight-sub hidden">
-          <div class="bg-white dark:bg-white/[0.04] border border-zinc-200/80 dark:border-white/10 rounded-2xl p-5 space-y-3">
+          <div class="ui-card bg-white dark:bg-white/[0.04] border border-zinc-200/80 dark:border-white/10 rounded-2xl p-5 space-y-3">
             <h3 class="font-display text-sm font-bold">Real-Time AI Activity Log</h3>
             <div id="activityLogList" class="space-y-2 text-xs"></div>
           </div>
@@ -1179,17 +1215,25 @@
       <section id="tab-settings" class="tab-panel hidden space-y-5">
 
         <!-- Login link (save it once; opens the dashboard without a password) -->
-        <div class="bg-accent-500/10 border border-accent-500/30 rounded-2xl p-4">
-          <div class="text-sm font-bold mb-1">🔗 আপনার লগইন লিংক</div>
-          <p class="text-xs text-zinc-500 dark:text-white/55 mb-2">এই লিংক দিয়েই ড্যাশবোর্ড খুলবেন — কোনো পাসওয়ার্ড লাগবে না। কপি করে নিরাপদ জায়গায় সেভ রাখুন, কাউকে দেবেন না।</p>
-          <div class="flex gap-2">
-            <input type="text" readonly class="LOGIN_LINK_BOX w-full bg-white dark:bg-white/[0.05] border border-zinc-200 dark:border-white/10 rounded-xl px-3 py-2 text-xs font-mono" value="লোড হচ্ছে…" onclick="this.select()" />
-            <button type="button" onclick="copyLoginLink(this)" class="px-4 py-2 rounded-xl bg-accent-500 hover:bg-accent-600 text-white text-xs font-semibold whitespace-nowrap">কপি</button>
+        <div class="ui-card relative overflow-hidden rounded-2xl p-4 sm:p-5 border border-accent-500/25 bg-gradient-to-br from-accent-500/[0.08] via-white to-white dark:from-accent-500/[0.12] dark:via-warm-900 dark:to-warm-900">
+          <div class="flex items-start gap-3">
+            <span class="shrink-0 w-10 h-10 rounded-xl bg-accent-500/15 text-accent-500 dark:text-accent-400 flex items-center justify-center text-lg">🔗</span>
+            <div class="min-w-0 flex-1">
+              <div class="flex items-center gap-2 mb-0.5">
+                <span class="text-sm font-bold font-display">আপনার লগইন লিংক</span>
+                <span class="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-accent-500/15 text-accent-500 dark:text-accent-400">🔒 গোপন</span>
+              </div>
+              <p class="text-xs text-zinc-500 dark:text-white/55 mb-3">এই লিংক দিয়েই ড্যাশবোর্ড খুলবেন — কোনো পাসওয়ার্ড লাগবে না। কপি করে নিরাপদ জায়গায় সেভ রাখুন, কাউকে দেবেন না।</p>
+              <div class="flex gap-2">
+                <input type="text" readonly class="LOGIN_LINK_BOX w-full bg-white dark:bg-white/[0.06] border border-zinc-200 dark:border-white/10 rounded-xl px-3 py-2.5 text-xs font-mono shadow-inner" value="লোড হচ্ছে…" onclick="this.select()" />
+                <button type="button" onclick="copyLoginLink(this)" class="px-4 py-2.5 rounded-xl bg-accent-500 hover:bg-accent-600 text-white text-xs font-semibold whitespace-nowrap transition active:scale-95">কপি</button>
+              </div>
+            </div>
           </div>
         </div>
 
         <!-- Live channel connections (Botcake + WhatsApp linked device) -->
-        <div class="bg-white dark:bg-white/[0.04] border border-zinc-200/80 dark:border-white/10 rounded-2xl p-5">
+        <div class="ui-card bg-white dark:bg-white/[0.04] border border-zinc-200/80 dark:border-white/10 rounded-2xl p-5">
           <div class="flex flex-wrap items-center justify-between gap-2 mb-4">
             <div>
               <h3 class="font-display text-sm font-bold">চ্যানেল কানেকশন — লাইভ অবস্থা</h3>
@@ -1223,7 +1267,7 @@
         </div>
 
         <div class="grid grid-cols-1 lg:grid-cols-2 gap-5">
-          <div class="bg-white dark:bg-white/[0.04] border border-zinc-200/80 dark:border-white/10 rounded-2xl p-5 space-y-4">
+          <div class="ui-card bg-white dark:bg-white/[0.04] border border-zinc-200/80 dark:border-white/10 rounded-2xl p-5 space-y-4">
             <h3 class="font-display text-sm font-bold">AI &amp; Channel Tokens</h3>
             <div>
               <label class="block text-xs text-zinc-500 dark:text-white/55 mb-1">Google Gemini API Key (Flash → Flash-Lite)</label>
@@ -1257,7 +1301,7 @@
             </label>
           </div>
 
-          <div class="bg-white dark:bg-white/[0.04] border border-zinc-200/80 dark:border-white/10 rounded-2xl p-5 space-y-4">
+          <div class="ui-card bg-white dark:bg-white/[0.04] border border-zinc-200/80 dark:border-white/10 rounded-2xl p-5 space-y-4">
             <h3 class="font-display text-sm font-bold">Steadfast Courier &amp; Delivery</h3>
             <div>
               <label class="block text-xs text-zinc-500 dark:text-white/55 mb-1">Steadfast API Key</label>
@@ -1294,7 +1338,7 @@
         </div>
 
         <!-- Brand Protection & Instant Telegram Mobile Alerts Card -->
-        <div class="bg-white dark:bg-white/[0.04] border border-zinc-200/80 dark:border-white/10 rounded-2xl p-5 space-y-4">
+        <div class="ui-card bg-white dark:bg-white/[0.04] border border-zinc-200/80 dark:border-white/10 rounded-2xl p-5 space-y-4">
           <div class="flex flex-wrap items-center justify-between gap-2">
             <div>
               <h3 class="font-display text-sm font-bold">🔔 Instant Mobile Alerts (Telegram Bot • 100% Free &amp; Reliable)</h3>
@@ -2517,7 +2561,7 @@
         perfEl.innerHTML = cards
           .map(
             (k) => `
-            <div class="rounded-2xl p-5 bg-white dark:bg-white/[0.04] border border-zinc-200/80 dark:border-white/10">
+            <div class="rounded-2xl p-5 ui-card bg-white dark:bg-white/[0.04] border border-zinc-200/80 dark:border-white/10">
               <div class="text-xs text-zinc-500 dark:text-white/50">${k.label}</div>
               <div class="font-display text-2xl font-bold text-accent-500 dark:text-accent-400 mt-1">${k.val}</div>
               <div class="text-[11px] text-zinc-400 mt-1">${k.sub}</div>
@@ -3685,7 +3729,7 @@
             : (Array.isArray(p.images) ? p.images : (p.imageUrl ? [p.imageUrl] : [])).map((u) => ({ color: '', imageUrl: u }));
           const cover = variants[0]?.imageUrl || p.imageUrl || '';
           return `
-            <div class="bg-white dark:bg-white/[0.04] border border-zinc-200/80 dark:border-white/10 hover:border-accent-500/40 rounded-2xl overflow-hidden flex flex-col justify-between transition">
+            <div class="ui-card bg-white dark:bg-white/[0.04] border border-zinc-200/80 dark:border-white/10 hover:border-accent-500/40 rounded-2xl overflow-hidden flex flex-col justify-between transition">
               <div>
                 ${
                   cover
@@ -3749,7 +3793,7 @@
       document.getElementById('trainingRulesList').innerHTML = rules
         .map(
           (r) => `
-          <div class="bg-white dark:bg-white/[0.04] border border-zinc-200/80 dark:border-white/10 rounded-2xl p-4 space-y-2 ${r.active === false ? 'opacity-50' : ''}">
+          <div class="ui-card bg-white dark:bg-white/[0.04] border border-zinc-200/80 dark:border-white/10 rounded-2xl p-4 space-y-2 ${r.active === false ? 'opacity-50' : ''}">
             <div class="flex items-start justify-between gap-2">
               <div class="text-xs font-semibold">Q: ${escapeHtml(r.trigger)}</div>
               <div class="flex gap-1.5 shrink-0">
