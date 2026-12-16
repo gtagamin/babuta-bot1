@@ -125,6 +125,8 @@ function getDefaultData() {
         stockStatus: 'In Stock',
         askingPrice: 850,
         lowestPrice: 750,
+        buyingCost: 0,
+        packagingCost: 0,
         fabric: '৪৫০ টাকা গজের অরিজিনাল সফট শেরপা ফেব্রিক',
         padding: 'মোটা জ্যাকেট প্যাডিং',
         sizes: '0-12 Months',
@@ -143,6 +145,8 @@ function getDefaultData() {
         stockStatus: 'In Stock',
         askingPrice: 950,
         lowestPrice: 850,
+        buyingCost: 0,
+        packagingCost: 0,
         fabric: 'সুপার সফট শেরপা ফেব্রিক',
         padding: '',
         sizes: '3-5 Years, 5-8 Years, 9-12 Years',
@@ -158,6 +162,7 @@ function getDefaultData() {
     orders: [],
     chatLogs: [],
     sessions: {},
+    expenses: [], // হিসাব ও লাভ (P&L): { id, date:'YYYY-MM-DD', type:'ad_spend'|'return_charge'|'other', amount, note, createdAt }
   };
 }
 
@@ -185,6 +190,7 @@ function loadData() {
       usage: parsed.usage && typeof parsed.usage === 'object' ? { ...defaults.usage, ...parsed.usage, limits: { ...defaults.usage.limits, ...(parsed.usage.limits || {}) } } : defaults.usage,
       chatLogs: Array.isArray(parsed.chatLogs) ? parsed.chatLogs : [],
       sessions: parsed.sessions && typeof parsed.sessions === 'object' ? parsed.sessions : {},
+      expenses: Array.isArray(parsed.expenses) ? parsed.expenses : [],
     };
   } catch (err) {
     console.error('[DB] Failed to parse data.json, using defaults:', err.message);
@@ -435,6 +441,7 @@ function getOrCreateSession(channel, senderId, customerName = '', profilePic = '
       customerAskedPrice: false,
       hasConfirmedOrder: false,
       followUpSent: false,
+      followUp2Sent: false,
     };
   } else {
     if (customerName && !db.sessions[key].customerName) db.sessions[key].customerName = customerName;
@@ -610,6 +617,19 @@ function normalizeBdPhone(phone) {
     digits = '0' + digits;
   }
   return digits;
+}
+
+// Feature: fake-order / return-risk check. Looks at this phone's past orders for a
+// prior Cancelled or Returned one. If found, the new order is held for manual review
+// instead of being auto-sent to Steadfast.
+function checkReturnRisk(phone) {
+  const normalized = normalizeBdPhone(phone);
+  if (!normalized) return { risky: false, priorCount: 0 };
+  const riskyStatuses = new Set(['Cancelled', 'Returned']);
+  const priorBadOrders = db.orders.filter(
+    (o) => normalizeBdPhone(o.phone) === normalized && riskyStatuses.has(o.status)
+  );
+  return { risky: priorBadOrders.length > 0, priorCount: priorBadOrders.length };
 }
 
 async function sendOrderToSteadfast(order) {
@@ -1375,15 +1395,19 @@ async function handleAiAction(aiResult, channel, senderId) {
       promo.uses = (promo.uses || 0) + 1;
     }
 
+    const orderPhone = normalizeBdPhone(od.phone) || od.phone || '';
+    const risk = checkReturnRisk(orderPhone);
+
     const newOrder = {
       id: generateOrderId(),
       createdAt: new Date().toISOString(),
       channel,
       senderId,
       customerName: od.customerName || 'Customer',
-      phone: normalizeBdPhone(od.phone) || od.phone || '',
+      phone: orderPhone,
       address: addressStr,
       deliveryZone: isDhaka ? 'dhaka' : 'outside_dhaka',
+      productId: matchedProd ? matchedProd.id : '',
       productName: od.productName || (matchedProd ? matchedProd.name : 'BABUTA Product'),
       size: od.size || '',
       color: od.color || '',
@@ -1391,7 +1415,9 @@ async function handleAiAction(aiResult, channel, senderId) {
       productPrice: unitPrice,
       deliveryCharge,
       totalCod,
-      status: 'Confirmed',
+      status: risk.risky ? 'Manual Review' : 'Confirmed',
+      riskFlag: risk.risky,
+      riskReason: risk.risky ? `এই নম্বর থেকে আগে ${risk.priorCount}টি অর্ডার বাতিল/ফেরত এসেছে` : '',
       steadfastConsignmentId: null,
       steadfastTrackingCode: null,
       steadfastStatus: null,
@@ -1419,11 +1445,17 @@ async function handleAiAction(aiResult, channel, senderId) {
     // Notify owner of new confirmed order
     sendOwnerMobileAlert({
       category: 'order',
-      title: `নতুন অর্ডার ${newOrder.id} (৳${newOrder.totalCod})`,
-      body: `${newOrder.customerName} (${newOrder.phone}) - ${newOrder.productName} | ${newOrder.address}`,
+      title: risk.risky
+        ? `⚠️ রিভিউ দরকার: অর্ডার ${newOrder.id} (৳${newOrder.totalCod})`
+        : `নতুন অর্ডার ${newOrder.id} (৳${newOrder.totalCod})`,
+      body: risk.risky
+        ? `${newOrder.customerName} (${newOrder.phone}) - ${newOrder.productName} | ${newOrder.riskReason}। Steadfast-এ অটো-পাঠানো হয়নি, ড্যাশবোর্ড থেকে চেক করে পাঠান।`
+        : `${newOrder.customerName} (${newOrder.phone}) - ${newOrder.productName} | ${newOrder.address}`,
     }).catch(() => {});
 
-    if (db.settings.autoSteadfast) {
+    if (risk.risky) {
+      console.log(`[Fraud-Check] ${newOrder.id} flagged for manual review: ${newOrder.riskReason}`);
+    } else if (db.settings.autoSteadfast) {
       try {
         const sf = await sendOrderToSteadfast(newOrder);
         meta.steadfastConsignmentId = sf.consignmentId;
@@ -1931,6 +1963,7 @@ async function handleMessengerEvent(event) {
   const msgAge = detectBabyAgeGroup(text);
   if (msgAge) session.babyAgeGroup = msgAge;
   session.followUpSent = false;
+  session.followUp2Sent = false;
   appendSessionHistory(
     session,
     'user',
@@ -2218,6 +2251,7 @@ async function handleInstagramEvent(event) {
 
   const session = getOrCreateSession('instagram', senderId);
   session.followUpSent = false;
+  session.followUp2Sent = false;
   appendSessionHistory(session, 'user', text || '[Customer sent an image]');
 
   try {
@@ -2277,6 +2311,7 @@ async function handleWhatsAppEvent(value) {
 
     const session = getOrCreateSession('whatsapp', from);
     session.followUpSent = false;
+    session.followUp2Sent = false;
     appendSessionHistory(session, 'user', text || (mediaId ? '[Customer sent an image]' : '[Customer sent a voice message]'));
 
     try {
@@ -2634,6 +2669,7 @@ async function botcakeReplyHandler(req, res) {
     const msgAge = detectBabyAgeGroup(userText);
     if (msgAge) session.babyAgeGroup = msgAge;
     session.followUpSent = false;
+    session.followUp2Sent = false;
     appendSessionHistory(session, 'user', userText || (mediaUrl ? '📎 [Photo / Voice]' : ''), { imageUrl: mediaUrl || null });
 
     if (isNegativeOrAbusiveText(userText)) {
@@ -2779,57 +2815,81 @@ app.post('/webhook', (req, res) => {
 // ABANDONED CART / UNRESPONSIVE FOLLOW-UP SCHEDULER
 // ============================================================================
 
+// Two-stage smart follow-up:
+//  Stage 1 (~6h of silence, no confirmed order): polite check-in + stock nudge.
+//  Stage 2 (~23h of silence): final reminder with a small urgency hook -- sent
+//  at 23h, not 24h, so it always lands safely inside Meta's 24-hour messaging
+//  window for that conversation. Each stage fires at most once per session.
+const FOLLOW_UP_STAGE1_MS = 6 * 60 * 60 * 1000; // 6 hours
+const FOLLOW_UP_STAGE2_MS = 23 * 60 * 60 * 1000; // 23 hours
+const FOLLOW_UP_MAX_WINDOW_MS = 23.5 * 60 * 60 * 1000; // don't attempt past this -- too close to the 24h cutoff
+
+async function sendFollowUpMessage(session, text, meta) {
+  if (session.channel === 'messenger') {
+    await sendMessengerText(session.senderId, text);
+  } else if (session.channel === 'instagram') {
+    await sendInstagramMessage(session.senderId, text);
+  } else {
+    // WhatsApp: never message first (WhatsApp Web ban risk; Cloud API is not in use).
+    return false;
+  }
+  appendSessionHistory(session, 'model', text);
+  addChatLog({
+    channel: session.channel,
+    senderId: session.senderId,
+    direction: 'out',
+    message: text,
+    meta,
+  });
+  return true;
+}
+
 async function runFollowUpCheck() {
   if (!db.settings.aiReplyEnabled) return;
-  const followUpMins = Number(db.settings.followUpMinutes) || 0;
-  if (followUpMins <= 0) return;
+  // 0 or less falls back to the 6h default for Stage 1.
+  const stage1MinsSetting = Number(db.settings.followUpMinutes);
+  const stage1Ms = stage1MinsSetting > 0 ? stage1MinsSetting * 60 * 1000 : FOLLOW_UP_STAGE1_MS;
 
   const now = Date.now();
-  const minElapsedMs = followUpMins * 60 * 1000;
-  const maxWindowMs = 23 * 60 * 60 * 1000; // Respect Meta 24-hour messaging window
 
   for (const session of Object.values(db.sessions)) {
-    if (session.hasConfirmedOrder || session.followUpSent) continue;
-    // WhatsApp: never message first (WhatsApp Web ban risk; Cloud API is not in use).
-    if (session.channel === 'whatsapp') continue;
+    if (session.hasConfirmedOrder) continue;
+    if (session.channel === 'whatsapp') continue; // never message first on WhatsApp
     if (!session.history || session.history.length === 0) continue;
 
     const elapsed = now - (session.lastInteractionAt || 0);
-    if (elapsed < minElapsedMs || elapsed > maxWindowMs) continue;
-
-    const followUpMsg =
-      'আসসালামু আলাইকুম! আপনি একটু আগে BABUTA-র প্রোডাক্ট সম্পর্কে জানতে চেয়েছিলেন। সাইজ, কালার বা ডেলিভারি নিয়ে আর কোনো প্রশ্ন থাকলে জানাতে পারেন। অর্ডার কনফার্ম করতে শুধু নাম, ফোন নম্বর ও ঠিকানা দিলেই হবে — ডেলিভারি ম্যানের সামনে প্রোডাক্ট চেক করে তারপর টাকা পরিশোধ করতে পারবেন।';
+    if (elapsed > FOLLOW_UP_MAX_WINDOW_MS) continue; // too close to the 24h cutoff to risk it
 
     try {
-      if (session.channel === 'messenger') {
-        await sendMessengerText(session.senderId, followUpMsg);
-      } else if (session.channel === 'instagram') {
-        await sendInstagramMessage(session.senderId, followUpMsg);
-      } else if (session.channel === 'whatsapp') {
-        await sendWhatsAppMessage(session.senderId, followUpMsg);
-      } else {
-        session.followUpSent = true;
+      // Stage 2 (final, ~23h) takes priority if both are somehow due at once.
+      if (!session.followUp2Sent && elapsed >= FOLLOW_UP_STAGE2_MS) {
+        const product = session.interestedProduct ? ` ${session.interestedProduct}-টা` : ' প্রোডাক্টটা';
+        const msg =
+          `আপনার জন্য${product} এখনো রাখা আছে, কিন্তু স্টক সীমিত 🙏 আজকের মধ্যে কনফার্ম করলে ডেলিভারি চার্জ নিয়ে একটু ছাড় দিতে পারবো। শুধু নাম, ফোন নম্বর ও ঠিকানাটা পাঠান, বাকিটা আমরা দেখছি। ডেলিভারি ম্যানের সামনে প্রোডাক্ট চেক করে তারপর টাকা দিতে পারবেন, সম্পূর্ণ নিশ্চিন্তে।`;
+        const sent = await sendFollowUpMessage(session, msg, { type: 'auto_followup_stage2' });
+        session.followUp2Sent = true;
+        session.followUpSent = true; // stage 2 implies stage 1 is done too
+        if (sent) console.log(`[Follow-Up] Stage 2 (23h) sent to ${session.channel}:${session.senderId}`);
         saveData();
         continue;
       }
 
-      session.followUpSent = true;
-      appendSessionHistory(session, 'model', followUpMsg);
-      addChatLog({
-        channel: session.channel,
-        senderId: session.senderId,
-        direction: 'out',
-        message: followUpMsg,
-        meta: { type: 'auto_followup' },
-      });
-      console.log(`[Follow-Up] Sent reminder to ${session.channel}:${session.senderId}`);
+      if (!session.followUpSent && elapsed >= stage1Ms && elapsed < FOLLOW_UP_STAGE2_MS) {
+        const msg =
+          'আসসালামু আলাইকুম! আপনি একটু আগে BABUTA-র প্রোডাক্ট সম্পর্কে জানতে চেয়েছিলেন। সাইজ, কালার বা ডেলিভারি নিয়ে আর কোনো প্রশ্ন থাকলে জানাতে পারেন। স্টক শেষ হয়ে যাওয়ার আগে অর্ডার কনফার্ম করতে শুধু নাম, ফোন নম্বর ও ঠিকানা দিলেই হবে -- ডেলিভারি ম্যানের সামনে প্রোডাক্ট চেক করে তারপর টাকা পরিশোধ করতে পারবেন।';
+        const sent = await sendFollowUpMessage(session, msg, { type: 'auto_followup_stage1' });
+        session.followUpSent = true;
+        if (sent) console.log(`[Follow-Up] Stage 1 (6h) sent to ${session.channel}:${session.senderId}`);
+        saveData();
+      }
     } catch (err) {
       console.error(
         `[Follow-Up] Failed for ${session.channel}:${session.senderId}:`,
         err.response?.data || err.message
       );
-      // Mark as attempted so we don't spam failing tokens every minute
+      // Mark both as attempted so a failing token doesn't get retried every minute.
       session.followUpSent = true;
+      session.followUp2Sent = true;
       saveData();
     }
   }
@@ -3889,6 +3949,8 @@ function normalizeProductPayload(b, existing = {}) {
     gender: str('gender', 'Unisex'),
     askingPrice: ask,
     lowestPrice: low,
+    buyingCost: b.buyingCost !== undefined ? Number(b.buyingCost) || 0 : existing.buyingCost || 0,
+    packagingCost: b.packagingCost !== undefined ? Number(b.packagingCost) || 0 : existing.packagingCost || 0,
     samePriceAllColors: b.samePriceAllColors !== undefined ? Boolean(b.samePriceAllColors) : existing.samePriceAllColors !== false,
     mrpPrice: b.mrpPrice !== undefined ? Number(b.mrpPrice) || 0 : existing.mrpPrice || 0,
     comboOffer: str('comboOffer'),
@@ -4015,9 +4077,11 @@ app.get('/api/orders/export/csv', (req, res) => {
   res.send(csv);
 });
 
-// Bulk Send all unsent Confirmed orders to Steadfast
+// Bulk Send all unsent Confirmed orders to Steadfast (skips Cancelled and flagged Manual Review orders)
 app.post('/api/orders/bulk-steadfast', async (req, res) => {
-  const targets = db.orders.filter((o) => o.status !== 'Cancelled' && !o.steadfastConsignmentId);
+  const targets = db.orders.filter(
+    (o) => o.status !== 'Cancelled' && o.status !== 'Manual Review' && !o.steadfastConsignmentId
+  );
   if (targets.length === 0) {
     return res.json({ success: true, sent: 0, failed: 0, message: 'No pending orders to send.' });
   }
@@ -4072,6 +4136,91 @@ app.delete('/api/orders/:id', (req, res) => {
   }
   saveData();
   res.json({ success: true });
+});
+
+// ============================================================================
+// হিসাব ও লাভ (PROFIT & LOSS)
+// ============================================================================
+
+// Daily ad spend / courier-return charges / misc expenses.
+app.get('/api/expenses', (req, res) => {
+  const { date, from, to } = req.query || {};
+  let list = db.expenses || [];
+  if (date) list = list.filter((e) => e.date === date);
+  else if (from || to) {
+    list = list.filter((e) => (!from || e.date >= from) && (!to || e.date <= to));
+  }
+  res.json({ expenses: list.slice().sort((a, b) => (a.date < b.date ? 1 : -1)) });
+});
+
+app.post('/api/expenses', (req, res) => {
+  const b = req.body || {};
+  const amount = Number(b.amount);
+  if (!amount || amount <= 0) return res.status(400).json({ error: 'A valid amount is required.' });
+  const type = ['ad_spend', 'return_charge', 'other'].includes(b.type) ? b.type : 'other';
+  const entry = {
+    id: `exp-${Date.now()}-${crypto.randomInt(100, 999)}`,
+    date: /^\d{4}-\d{2}-\d{2}$/.test(b.date) ? b.date : new Date().toISOString().slice(0, 10),
+    type,
+    amount,
+    note: String(b.note || '').trim(),
+    createdAt: new Date().toISOString(),
+  };
+  db.expenses = db.expenses || [];
+  db.expenses.unshift(entry);
+  saveData();
+  res.json({ success: true, expense: entry });
+});
+
+app.delete('/api/expenses/:id', (req, res) => {
+  const before = (db.expenses || []).length;
+  db.expenses = (db.expenses || []).filter((e) => e.id !== req.params.id);
+  if (db.expenses.length === before) return res.status(404).json({ error: 'Expense not found.' });
+  saveData();
+  res.json({ success: true });
+});
+
+// Computed P&L summary for one day (defaults to today, Asia/Dhaka date).
+app.get('/api/pnl', (req, res) => {
+  const date =
+    /^\d{4}-\d{2}-\d{2}$/.test(req.query?.date) ? req.query.date : new Date().toISOString().slice(0, 10);
+
+  const dayOrders = (db.orders || []).filter(
+    (o) => (o.createdAt || '').slice(0, 10) === date && o.status !== 'Cancelled'
+  );
+
+  let revenue = 0;
+  let productCost = 0;
+  for (const o of dayOrders) {
+    revenue += Number(o.totalCod) || 0;
+    const prod =
+      db.products.find((p) => p.id === o.productId) ||
+      db.products.find((p) => (o.productName || '').toLowerCase().includes((p.name || '').toLowerCase().slice(0, 12)));
+    const qty = Number(o.quantity) || 1;
+    if (prod) {
+      productCost += ((Number(prod.buyingCost) || 0) + (Number(prod.packagingCost) || 0)) * qty;
+    }
+  }
+
+  const dayExpenses = (db.expenses || []).filter((e) => e.date === date);
+  const adSpend = dayExpenses.filter((e) => e.type === 'ad_spend').reduce((s, e) => s + (Number(e.amount) || 0), 0);
+  const deliveryReturnLoss = dayExpenses
+    .filter((e) => e.type === 'return_charge')
+    .reduce((s, e) => s + (Number(e.amount) || 0), 0);
+  const otherExpense = dayExpenses.filter((e) => e.type === 'other').reduce((s, e) => s + (Number(e.amount) || 0), 0);
+
+  const netProfit = revenue - productCost - adSpend - deliveryReturnLoss - otherExpense;
+
+  res.json({
+    date,
+    orderCount: dayOrders.length,
+    revenue,
+    productCost,
+    adSpend,
+    deliveryReturnLoss,
+    otherExpense,
+    netProfit,
+  });
 });
 
 // Built-in Live AI Chat Simulator for Testing from Dashboard

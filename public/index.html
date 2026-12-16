@@ -209,6 +209,13 @@
           <span id="badgeOrders" class="text-[11px] px-1.5 py-0.5 rounded-md bg-zinc-100 dark:bg-white/10 text-zinc-600 dark:text-white/70 font-medium">0</span>
         </button>
 
+        <button onclick="switchTab('pnl')" id="nav-pnl" class="nav-item w-full flex items-center justify-between px-3 py-2.5 rounded-xl text-sm font-medium transition">
+          <span class="flex items-center gap-2.5">
+            <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 8c-1.657 0-3 .895-3 2s1.343 2 3 2 3 .895 3 2-1.343 2-3 2m0-8c1.11 0 2.08.402 2.599 1M12 8V7m0 1v8m0 0v1m0-1c-1.11 0-2.08-.402-2.599-1M21 12a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>
+            <span data-i18n="nav_pnl">হিসাব ও লাভ</span>
+          </span>
+        </button>
+
         <button onclick="switchTab('products')" id="nav-products" class="nav-item w-full flex items-center justify-between px-3 py-2.5 rounded-xl text-sm font-medium transition">
           <span class="flex items-center gap-2.5">
             <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M20 7l-8-4-8 4m16 0l-8 4m8-4v10l-8 4m0-10L4 7m8 4v10M4 7v10l8 4"/></svg>
@@ -279,6 +286,7 @@
           <option value="comments">FB Comments</option>
           <option value="campaigns">Campaigns &amp; Filter</option>
           <option value="orders">Orders</option>
+          <option value="pnl">হিসাব ও লাভ</option>
           <option value="products">Products</option>
           <option value="training">AI Training</option>
           <option value="content">Content Training</option>
@@ -783,8 +791,10 @@
             <select id="orderStatusFilter" onchange="renderOrders()" class="bg-white dark:bg-warm-900 border border-zinc-200 dark:border-white/10 rounded-xl px-3 py-1.5 text-xs focus:outline-none">
               <option value="all">All Statuses</option>
               <option value="Confirmed">Confirmed</option>
+              <option value="Manual Review">⚠️ Manual Review</option>
               <option value="Sent to Steadfast">Sent to Steadfast</option>
               <option value="Cancelled">Cancelled</option>
+              <option value="Returned">Returned</option>
             </select>
           </div>
 
@@ -815,6 +825,72 @@
               <tbody id="ordersTableBody" class="divide-y divide-zinc-100 dark:divide-white/[0.06]"></tbody>
             </table>
           </div>
+        </div>
+      </section>
+
+      <!-- ================================================================ -->
+      <!-- TAB: হিসাব ও লাভ (PROFIT & LOSS)                                  -->
+      <!-- ================================================================ -->
+      <section id="tab-pnl" class="tab-panel hidden space-y-5">
+        <div class="flex flex-wrap items-center justify-between gap-3">
+          <div class="flex items-center gap-2">
+            <input id="pnlDate" type="date" onchange="loadPnlData()" class="bg-white dark:bg-warm-900 border border-zinc-200 dark:border-white/10 rounded-xl px-3 py-1.5 text-xs focus:outline-none" />
+            <button onclick="setPnlDateToday()" class="px-2.5 py-1.5 rounded-xl border border-zinc-200 dark:border-white/15 bg-white dark:bg-white/[0.04] text-xs font-medium">আজকে</button>
+            <button onclick="loadPnlData()" title="রিফ্রেশ" class="px-2.5 py-1.5 rounded-xl border border-zinc-200 dark:border-white/15 bg-white dark:bg-white/[0.04] text-xs">🔄</button>
+          </div>
+        </div>
+
+        <!-- KPI row -->
+        <div class="grid grid-cols-2 lg:grid-cols-5 gap-3">
+          <div class="ui-stat-card ui-card bg-white dark:bg-white/[0.04] border border-zinc-200/80 dark:border-white/10 rounded-2xl p-4" style="--stat-accent:#10b981">
+            <div class="text-[11px] text-zinc-500 dark:text-white/50 font-medium">আজকের বিক্রি (Revenue)</div>
+            <div id="pnlRevenue" class="text-xl font-bold mt-1">৳0</div>
+          </div>
+          <div class="ui-stat-card ui-card bg-white dark:bg-white/[0.04] border border-zinc-200/80 dark:border-white/10 rounded-2xl p-4" style="--stat-accent:#f59e0b">
+            <div class="text-[11px] text-zinc-500 dark:text-white/50 font-medium">প্রোডাক্ট খরচ (Cost)</div>
+            <div id="pnlProductCost" class="text-xl font-bold mt-1">৳0</div>
+          </div>
+          <div class="ui-stat-card ui-card bg-white dark:bg-white/[0.04] border border-zinc-200/80 dark:border-white/10 rounded-2xl p-4" style="--stat-accent:#0ea5e9">
+            <div class="text-[11px] text-zinc-500 dark:text-white/50 font-medium">বিজ্ঞাপন খরচ (Ad Spend)</div>
+            <div id="pnlAdSpend" class="text-xl font-bold mt-1">৳0</div>
+          </div>
+          <div class="ui-stat-card ui-card bg-white dark:bg-white/[0.04] border border-zinc-200/80 dark:border-white/10 rounded-2xl p-4" style="--stat-accent:#ef4444">
+            <div class="text-[11px] text-zinc-500 dark:text-white/50 font-medium">ডেলিভারি/রিটার্ন লস</div>
+            <div id="pnlReturnLoss" class="text-xl font-bold mt-1">৳0</div>
+          </div>
+          <div class="ui-stat-card ui-card bg-white dark:bg-white/[0.04] border border-zinc-200/80 dark:border-white/10 rounded-2xl p-4 col-span-2 lg:col-span-1" style="--stat-accent:#ea580c">
+            <div class="text-[11px] text-zinc-500 dark:text-white/50 font-medium">নেট লাভ (Net Profit)</div>
+            <div id="pnlNetProfit" class="text-xl font-bold mt-1">৳0</div>
+          </div>
+        </div>
+
+        <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
+          <!-- Add expense form -->
+          <div class="ui-card bg-white dark:bg-white/[0.04] border border-zinc-200/80 dark:border-white/10 rounded-2xl p-4 space-y-3">
+            <div class="font-semibold text-sm">➕ খরচ যোগ করুন (বিজ্ঞাপন / রিটার্ন / অন্যান্য)</div>
+            <div class="grid grid-cols-2 gap-2">
+              <select id="expType" class="bg-white dark:bg-warm-900 border border-zinc-200 dark:border-white/10 rounded-xl px-3 py-2 text-xs">
+                <option value="ad_spend">বিজ্ঞাপন খরচ (Ad Spend)</option>
+                <option value="return_charge">ডেলিভারি/রিটার্ন চার্জ</option>
+                <option value="other">অন্যান্য খরচ</option>
+              </select>
+              <input id="expAmount" type="number" min="0" placeholder="টাকার পরিমাণ (৳)" class="bg-white dark:bg-warm-900 border border-zinc-200 dark:border-white/10 rounded-xl px-3 py-2 text-xs" />
+            </div>
+            <input id="expNote" type="text" placeholder="নোট (ঐচ্ছিক) — যেমন: Facebook Ad ১৬ ডিসেম্বর" class="w-full bg-white dark:bg-warm-900 border border-zinc-200 dark:border-white/10 rounded-xl px-3 py-2 text-xs" />
+            <button onclick="addExpense(this)" class="w-full px-3.5 py-2 rounded-xl bg-accent-500 hover:bg-accent-600 text-white text-xs font-semibold shadow-sm transition">যোগ করুন</button>
+          </div>
+
+          <!-- Today's expense list -->
+          <div class="ui-card bg-white dark:bg-white/[0.04] border border-zinc-200/80 dark:border-white/10 rounded-2xl p-4">
+            <div class="font-semibold text-sm mb-2">আজকের খরচের তালিকা</div>
+            <div id="expenseList" class="space-y-1.5 max-h-56 overflow-y-auto text-xs"></div>
+          </div>
+        </div>
+
+        <div class="ui-card bg-white dark:bg-white/[0.04] border border-zinc-200/80 dark:border-white/10 rounded-2xl p-4">
+          <div class="font-semibold text-sm mb-2">প্রোডাক্ট ভিত্তিক খরচ (Buying &amp; Packaging Cost)</div>
+          <div class="text-[11px] text-zinc-500 dark:text-white/50 mb-2">প্রতিটা প্রোডাক্টের "Edit" থেকে কেনা দাম ও প্যাকেজিং খরচ বসালে, এখানে লাভ হিসাব সঠিকভাবে হবে।</div>
+          <div id="pnlProductCostTable" class="text-xs divide-y divide-zinc-100 dark:divide-white/[0.06]"></div>
         </div>
       </section>
 
@@ -974,6 +1050,16 @@
                   <div>
                     <label class="block text-xs text-zinc-500 dark:text-white/55 mb-1">Regular / MRP Price (৳ — Optional)</label>
                     <input id="prodMrp" type="number" min="0" placeholder="1100" class="w-full bg-white dark:bg-warm-950 border border-zinc-200 dark:border-white/10 rounded-xl px-3 py-2 text-sm focus:outline-none focus:border-accent-500" />
+                  </div>
+                </div>
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label class="block text-xs text-zinc-500 dark:text-white/55 mb-1">কেনা দাম / Buying Cost (৳ — হিসাব ও লাভের জন্য)</label>
+                    <input id="prodBuyingCost" type="number" min="0" placeholder="৪০০" class="w-full bg-white dark:bg-warm-950 border border-zinc-200 dark:border-white/10 rounded-xl px-3 py-2 text-sm focus:outline-none focus:border-accent-500" />
+                  </div>
+                  <div>
+                    <label class="block text-xs text-zinc-500 dark:text-white/55 mb-1">প্যাকেজিং খরচ / Packaging Cost (৳)</label>
+                    <input id="prodPackagingCost" type="number" min="0" placeholder="৩০" class="w-full bg-white dark:bg-warm-950 border border-zinc-200 dark:border-white/10 rounded-xl px-3 py-2 text-sm focus:outline-none focus:border-accent-500" />
                   </div>
                 </div>
                 <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -1732,6 +1818,7 @@
         comments: uiLang === 'bn' ? 'ফেসবুক কমেন্ট ম্যানেজার' : 'Facebook Comments Hub',
         campaigns: uiLang === 'bn' ? 'বাল্ক ক্যাম্পেইন ও কাস্টমার ফিল্টার' : 'Campaigns & Customer Segments',
         orders: uiLang === 'bn' ? 'অর্ডার ও স্টেডফাস্ট' : 'Orders & Steadfast Dispatch',
+        pnl: uiLang === 'bn' ? 'হিসাব ও লাভ' : 'Profit & Loss',
         products: uiLang === 'bn' ? 'প্রোডাক্ট ও ছবি' : 'Products, Bargaining & Photos',
         training: uiLang === 'bn' ? 'এআই ট্রেনিং স্টুডিও' : 'AI Training Studio',
         content: uiLang === 'bn' ? 'কনটেন্ট ট্রেনিং (পোস্ট ও রিল)' : 'Content Training (Posts & Reels)',
@@ -1751,6 +1838,8 @@
       if (activeNav) {
         activeNav.className = 'nav-item w-full flex items-center justify-between px-3 py-2.5 rounded-xl text-sm font-semibold transition bg-accent-500/15 text-accent-600 dark:text-accent-400';
       }
+
+      if (tab === 'pnl') loadPnlData();
     }
 
     function setInboxFilter(flt) {
@@ -3457,13 +3546,20 @@
           const statusStyle =
             o.status === 'Sent to Steadfast'
               ? 'bg-emerald-500/15 text-emerald-500'
-              : o.status === 'Cancelled'
+              : o.status === 'Cancelled' || o.status === 'Returned'
               ? 'bg-red-500/15 text-red-400'
+              : o.status === 'Manual Review'
+              ? 'bg-amber-500/20 text-amber-500'
               : 'bg-accent-500/15 text-accent-500 dark:text-accent-400';
 
           const sfPart = o.steadfastConsignmentId
             ? `<span class="px-2.5 py-1 rounded-lg bg-emerald-500/15 text-emerald-400 font-mono text-xs font-semibold">CID: ${escapeHtml(o.steadfastConsignmentId)}</span>`
             : `<button onclick="sendToSteadfast('${o.id}', this)" class="px-3 py-1.5 rounded-lg bg-accent-500 hover:bg-accent-600 text-white text-xs font-semibold transition">Send Steadfast</button>`;
+
+          const returnedPart =
+            o.steadfastConsignmentId && o.status !== 'Returned'
+              ? `<button onclick="markOrderReturned('${o.id}')" title="প্যাকেজ ফেরত এসেছে" class="px-2 py-1.5 rounded-lg border border-zinc-200 dark:border-white/15 text-zinc-400 hover:text-amber-500 text-xs">📦↩️</button>`
+              : '';
 
           return `
             <tr class="hover:bg-zinc-50 dark:hover:bg-white/[0.02] transition">
@@ -3485,12 +3581,14 @@
                 <div class="text-[11px] text-zinc-400">৳${o.productPrice} + ৳${o.deliveryCharge}</div>
               </td>
               <td class="py-3.5 px-4 align-top">
-                <span class="inline-block px-2.5 py-0.5 rounded-full text-[11px] font-semibold ${statusStyle}">${escapeHtml(o.status)}</span>
+                <span class="inline-block px-2.5 py-0.5 rounded-full text-[11px] font-semibold ${statusStyle}">${o.status === 'Manual Review' ? '⚠️ ' : ''}${escapeHtml(o.status)}</span>
+                ${o.riskFlag && o.riskReason ? `<div class="text-[10px] text-amber-500 mt-1 max-w-[140px]">${escapeHtml(o.riskReason)}</div>` : ''}
               </td>
               <td class="py-3.5 px-4 align-top">
                 <div class="flex items-center justify-end gap-1.5">
                   <button onclick="printInvoice('${o.id}')" title="Print Parcel Invoice" class="px-2 py-1.5 rounded-lg border border-zinc-200 dark:border-white/15 hover:bg-white/10 text-xs">🖨️</button>
                   ${sfPart}
+                  ${returnedPart}
                   <button onclick="deleteOrder('${o.id}')" class="px-2 py-1.5 rounded-lg border border-zinc-200 dark:border-white/15 text-zinc-400 hover:text-red-400 text-xs">✕</button>
                 </div>
               </td>
@@ -3721,6 +3819,8 @@
           setVal('prodGender', p.gender || 'Unisex (Baby Boy & Girl)');
           setVal('prodAsking', p.askingPrice);
           setVal('prodLowest', p.lowestPrice);
+          setVal('prodBuyingCost', p.buyingCost || '');
+          setVal('prodPackagingCost', p.packagingCost || '');
           setVal('prodMrp', p.mrpPrice || '');
           setVal('prodCombo', p.comboOffer);
           setVal('prodWholesale', p.wholesalePrice);
@@ -4128,7 +4228,7 @@
 
     function resetProductForm() {
       [
-        'prodId', 'prodName', 'prodSku', 'prodCategory', 'prodBrandOrigin', 'prodAsking', 'prodLowest', 'prodMrp',
+        'prodId', 'prodName', 'prodSku', 'prodCategory', 'prodBrandOrigin', 'prodAsking', 'prodLowest', 'prodBuyingCost', 'prodPackagingCost', 'prodMrp',
         'prodCombo', 'prodWholesale', 'prodSizes', 'prodAgeGroup', 'prodSeason', 'prodDimensions', 'prodWeightGsm',
         'prodFabric', 'prodInnerLining', 'prodPadding', 'prodClosure', 'prodIncluded', 'prodNotIncluded', 'prodWashCare',
         'prodColors', 'prodSellingPoints', 'prodFaq', 'prodReturnPolicy', 'prodDetails', 'prodImageUrl',
@@ -4159,6 +4259,8 @@
         gender: g('prodGender'),
         askingPrice: Number(g('prodAsking')),
         lowestPrice: Number(g('prodLowest')),
+        buyingCost: Number(g('prodBuyingCost')) || 0,
+        packagingCost: Number(g('prodPackagingCost')) || 0,
         samePriceAllColors: document.getElementById('prodSamePriceAllColors')?.checked !== false,
         mrpPrice: Number(g('prodMrp')) || 0,
         comboOffer: g('prodCombo'),
@@ -4226,6 +4328,134 @@
       if (!confirm('Delete order ' + id + '?')) return;
       await fetch('/api/orders/' + id, { method: 'DELETE' });
       loadState(true);
+    }
+
+    async function markOrderReturned(id) {
+      if (!confirm('এই অর্ডারটা কি ফেরত এসেছে? (Mark as Returned)')) return;
+      await fetch('/api/orders/' + id + '/status', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ status: 'Returned' }),
+      });
+      showToast('অর্ডারটি "ফেরত" হিসেবে চিহ্নিত হলো');
+      loadState(true);
+    }
+
+    // ---------------------------------------------------------------------
+    // হিসাব ও লাভ (Profit & Loss)
+    // ---------------------------------------------------------------------
+    function setPnlDateToday() {
+      const el = document.getElementById('pnlDate');
+      if (el) el.value = new Date().toISOString().slice(0, 10);
+      loadPnlData();
+    }
+
+    async function loadPnlData() {
+      const dateEl = document.getElementById('pnlDate');
+      if (dateEl && !dateEl.value) dateEl.value = new Date().toISOString().slice(0, 10);
+      const date = dateEl ? dateEl.value : new Date().toISOString().slice(0, 10);
+
+      try {
+        const [pnlRes, expRes] = await Promise.all([
+          fetch('/api/pnl?date=' + encodeURIComponent(date)),
+          fetch('/api/expenses?date=' + encodeURIComponent(date)),
+        ]);
+        const pnl = await pnlRes.json();
+        const expData = await expRes.json();
+
+        const fmt = (n) => '৳' + Number(n || 0).toLocaleString();
+        document.getElementById('pnlRevenue').textContent = fmt(pnl.revenue);
+        document.getElementById('pnlProductCost').textContent = fmt(pnl.productCost);
+        document.getElementById('pnlAdSpend').textContent = fmt(pnl.adSpend);
+        document.getElementById('pnlReturnLoss').textContent = fmt(pnl.deliveryReturnLoss);
+        const netEl = document.getElementById('pnlNetProfit');
+        netEl.textContent = fmt(pnl.netProfit);
+        netEl.className = 'text-xl font-bold mt-1 ' + (pnl.netProfit < 0 ? 'text-red-500' : 'text-emerald-500');
+
+        renderExpenseList(expData.expenses || []);
+        renderPnlProductCostTable();
+      } catch (err) {
+        console.error('[P&L] load failed:', err.message);
+      }
+    }
+
+    function renderExpenseList(expenses) {
+      const box = document.getElementById('expenseList');
+      if (!box) return;
+      if (!expenses.length) {
+        box.innerHTML = '<div class="text-zinc-400 py-4 text-center">আজকে কোনো খরচ যোগ করা হয়নি।</div>';
+        return;
+      }
+      const typeLabel = { ad_spend: '📢 বিজ্ঞাপন', return_charge: '📦 রিটার্ন/ডেলিভারি', other: '🧾 অন্যান্য' };
+      box.innerHTML = expenses
+        .map(
+          (e) => `
+          <div class="flex items-center justify-between gap-2 py-1.5 border-b border-zinc-100 dark:border-white/[0.06] last:border-0">
+            <div class="min-w-0">
+              <div class="font-medium">${typeLabel[e.type] || e.type} — ৳${Number(e.amount).toLocaleString()}</div>
+              ${e.note ? `<div class="text-[11px] text-zinc-400 truncate">${escapeHtml(e.note)}</div>` : ''}
+            </div>
+            <button onclick="deleteExpense('${e.id}')" class="shrink-0 text-zinc-400 hover:text-red-400 px-1.5">✕</button>
+          </div>
+        `
+        )
+        .join('');
+    }
+
+    async function addExpense(btn) {
+      const type = document.getElementById('expType').value;
+      const amount = Number(document.getElementById('expAmount').value);
+      const note = document.getElementById('expNote').value;
+      const date = document.getElementById('pnlDate').value || new Date().toISOString().slice(0, 10);
+      if (!amount || amount <= 0) {
+        showToast('সঠিক টাকার পরিমাণ লিখুন', 'error');
+        return;
+      }
+      btn.disabled = true;
+      try {
+        await fetch('/api/expenses', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ type, amount, note, date }),
+        });
+        document.getElementById('expAmount').value = '';
+        document.getElementById('expNote').value = '';
+        showToast('খরচ যোগ করা হয়েছে');
+        loadPnlData();
+      } catch (err) {
+        showToast(err.message, 'error');
+      } finally {
+        btn.disabled = false;
+      }
+    }
+
+    async function deleteExpense(id) {
+      await fetch('/api/expenses/' + id, { method: 'DELETE' });
+      loadPnlData();
+    }
+
+    function renderPnlProductCostTable() {
+      const box = document.getElementById('pnlProductCostTable');
+      if (!box) return;
+      const products = appState.products || [];
+      if (!products.length) {
+        box.innerHTML = '<div class="text-zinc-400 py-4 text-center">কোনো প্রোডাক্ট পাওয়া যায়নি।</div>';
+        return;
+      }
+      box.innerHTML = products
+        .map(
+          (p) => `
+          <div class="flex items-center justify-between gap-2 py-2">
+            <div class="min-w-0 truncate">${escapeHtml(p.name)}</div>
+            <div class="shrink-0 text-right">
+              <span class="text-zinc-500 dark:text-white/50">কেনা দাম: </span><span class="font-semibold">৳${Number(p.buyingCost || 0).toLocaleString()}</span>
+              <span class="text-zinc-400 mx-1">+</span>
+              <span class="text-zinc-500 dark:text-white/50">প্যাকেজিং: </span><span class="font-semibold">৳${Number(p.packagingCost || 0).toLocaleString()}</span>
+            </div>
+          </div>
+        `
+        )
+        .join('');
     }
 
     applyLanguage();
