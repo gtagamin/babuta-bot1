@@ -1983,17 +1983,21 @@ function getProductImagesToSend(productIds, requestedColor = '') {
       }
     }
 
-    const candidates = [
-      ...variants.flatMap(getVarImgs),
-      ...(Array.isArray(prod.images) ? prod.images : []),
-      ...(prod.imageUrl ? [prod.imageUrl] : []),
-    ];
+    // No specific color asked: send ONE photo per color variant, so a customer who
+    // asks to see the product gets a photo of every available color (not just the
+    // first few) rather than a grab-bag of every angle of only some colors.
+    const candidates =
+      variants.length > 0
+        ? variants.map((v) => getVarImgs(v)[0]).filter(Boolean)
+        : [...(Array.isArray(prod.images) ? prod.images : []), ...(prod.imageUrl ? [prod.imageUrl] : [])];
     for (const c of candidates) {
       const resolved = resolvePublicImageUrl(c);
       if (resolved) urls.push(resolved);
     }
   }
-  return [...new Set(urls)].slice(0, 6);
+  // Cap raised from 6 -> 15 so a product with many color variants (6-7+) still
+  // gets every color's photo through in one go.
+  return [...new Set(urls)].slice(0, 15);
 }
 
 // ============================================================================
@@ -2666,7 +2670,9 @@ function withTimeout(promise, ms) {
 function botcakeDynamic(text, images = []) {
   const messages = [];
   if (text) messages.push({ type: 'text', text: String(text).slice(0, 1900) });
-  for (const url of images.slice(0, 5)) messages.push({ type: 'image', url, buttons: [] });
+  // Raised from 5 -> 12 so a product with 6-7 color variants (one photo each) can
+  // all go out in one reply instead of getting cut off partway through.
+  for (const url of images.slice(0, 12)) messages.push({ type: 'image', url, buttons: [] });
   return { version: 'v2', content: { messages, actions: [], quick_replies: [] } };
 }
 
@@ -2804,9 +2810,16 @@ async function botcakeReplyHandler(req, res) {
 
     return res.json({
       reply: String(aiResult.replyText).slice(0, 1900),
+      // Flat numbered fields for a Botcake JSON-API step mapped to these specific
+      // variables (kept up to 7 so a product with that many color variants -- one
+      // photo each -- still gets every color through, not just the first 3).
       image: imageUrls[0] || '',
       image2: imageUrls[1] || '',
       image3: imageUrls[2] || '',
+      image4: imageUrls[3] || '',
+      image5: imageUrls[4] || '',
+      image6: imageUrls[5] || '',
+      image7: imageUrls[6] || '',
       ...botcakeDynamic(aiResult.replyText, imageUrls),
     });
   } catch (err) {
@@ -4344,6 +4357,42 @@ app.patch('/api/orders/:id/status', (req, res) => {
     order.status = String(status);
     saveData();
   }
+  res.json({ success: true, order });
+});
+
+// Edit an existing order's details (color, size, product, customer info, etc.) --
+// for correcting a mistake after the order was already created, without having
+// to delete and recreate it (which would also lose its Steadfast consignment).
+app.patch('/api/orders/:id', (req, res) => {
+  const order = db.orders.find((o) => o.id === req.params.id);
+  if (!order) return res.status(404).json({ error: 'Order not found.' });
+
+  const b = req.body || {};
+  const editableFields = [
+    'customerName',
+    'phone',
+    'address',
+    'productName',
+    'size',
+    'color',
+    'note',
+  ];
+  for (const field of editableFields) {
+    if (b[field] !== undefined) order[field] = String(b[field]).trim();
+  }
+  if (b.phone !== undefined) order.phone = normalizeBdPhone(order.phone) || order.phone;
+  if (b.quantity !== undefined) {
+    const qty = Math.max(1, Number(b.quantity) || 1);
+    order.quantity = qty;
+  }
+  if (b.productPrice !== undefined) order.productPrice = Number(b.productPrice) || order.productPrice;
+  if (b.deliveryCharge !== undefined) order.deliveryCharge = Number(b.deliveryCharge) || order.deliveryCharge;
+  // Keep totalCod consistent whenever price/qty/delivery changed.
+  if (b.quantity !== undefined || b.productPrice !== undefined || b.deliveryCharge !== undefined) {
+    order.totalCod = (Number(order.productPrice) || 0) * (Number(order.quantity) || 1) + (Number(order.deliveryCharge) || 0) - (Number(order.promoDiscount) || 0);
+  }
+  order.editedAt = new Date().toISOString();
+  saveData();
   res.json({ success: true, order });
 });
 

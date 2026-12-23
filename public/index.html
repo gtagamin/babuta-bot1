@@ -132,6 +132,62 @@
     </div>
   </div>
 
+  <!-- Edit Order (color/size/product/customer info) -->
+  <div id="editOrderModal" class="hidden fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
+    <div class="w-full max-w-md bg-white dark:bg-warm-900 border border-zinc-200 dark:border-white/10 rounded-2xl p-5 space-y-3 max-h-[90vh] overflow-y-auto">
+      <div class="flex items-center justify-between"><h3 class="font-display text-sm font-bold">✏️ অর্ডার এডিট করুন</h3><button onclick="closeEditOrder()" class="text-zinc-400 text-lg">✕</button></div>
+      <input type="hidden" id="editOrderId" />
+      <div class="text-[11px] text-zinc-400" id="editOrderIdLabel"></div>
+      <div class="grid grid-cols-2 gap-2">
+        <div>
+          <label class="block text-[11px] text-zinc-500 dark:text-white/55 mb-1">কাস্টমারের নাম</label>
+          <input id="editOrderCustomerName" type="text" class="w-full bg-zinc-50 dark:bg-white/[0.05] border border-zinc-200 dark:border-white/10 rounded-xl px-3 py-2 text-xs" />
+        </div>
+        <div>
+          <label class="block text-[11px] text-zinc-500 dark:text-white/55 mb-1">ফোন নম্বর</label>
+          <input id="editOrderPhone" type="text" class="w-full bg-zinc-50 dark:bg-white/[0.05] border border-zinc-200 dark:border-white/10 rounded-xl px-3 py-2 text-xs" />
+        </div>
+      </div>
+      <div>
+        <label class="block text-[11px] text-zinc-500 dark:text-white/55 mb-1">ঠিকানা</label>
+        <textarea id="editOrderAddress" rows="2" class="w-full bg-zinc-50 dark:bg-white/[0.05] border border-zinc-200 dark:border-white/10 rounded-xl px-3 py-2 text-xs"></textarea>
+      </div>
+      <div>
+        <label class="block text-[11px] text-zinc-500 dark:text-white/55 mb-1">প্রোডাক্টের নাম</label>
+        <input id="editOrderProductName" type="text" class="w-full bg-zinc-50 dark:bg-white/[0.05] border border-zinc-200 dark:border-white/10 rounded-xl px-3 py-2 text-xs" />
+      </div>
+      <div class="grid grid-cols-2 gap-2">
+        <div>
+          <label class="block text-[11px] text-zinc-500 dark:text-white/55 mb-1">সাইজ</label>
+          <input id="editOrderSize" type="text" class="w-full bg-zinc-50 dark:bg-white/[0.05] border border-zinc-200 dark:border-white/10 rounded-xl px-3 py-2 text-xs" />
+        </div>
+        <div>
+          <label class="block text-[11px] text-zinc-500 dark:text-white/55 mb-1">কালার</label>
+          <input id="editOrderColor" type="text" class="w-full bg-zinc-50 dark:bg-white/[0.05] border border-zinc-200 dark:border-white/10 rounded-xl px-3 py-2 text-xs" />
+        </div>
+      </div>
+      <div class="grid grid-cols-3 gap-2">
+        <div>
+          <label class="block text-[11px] text-zinc-500 dark:text-white/55 mb-1">কোয়ান্টিটি</label>
+          <input id="editOrderQty" type="number" min="1" class="w-full bg-zinc-50 dark:bg-white/[0.05] border border-zinc-200 dark:border-white/10 rounded-xl px-3 py-2 text-xs" />
+        </div>
+        <div>
+          <label class="block text-[11px] text-zinc-500 dark:text-white/55 mb-1">প্রোডাক্ট দাম (৳)</label>
+          <input id="editOrderPrice" type="number" min="0" class="w-full bg-zinc-50 dark:bg-white/[0.05] border border-zinc-200 dark:border-white/10 rounded-xl px-3 py-2 text-xs" />
+        </div>
+        <div>
+          <label class="block text-[11px] text-zinc-500 dark:text-white/55 mb-1">ডেলিভারি চার্জ (৳)</label>
+          <input id="editOrderDelivery" type="number" min="0" class="w-full bg-zinc-50 dark:bg-white/[0.05] border border-zinc-200 dark:border-white/10 rounded-xl px-3 py-2 text-xs" />
+        </div>
+      </div>
+      <div>
+        <label class="block text-[11px] text-zinc-500 dark:text-white/55 mb-1">নোট</label>
+        <input id="editOrderNote" type="text" class="w-full bg-zinc-50 dark:bg-white/[0.05] border border-zinc-200 dark:border-white/10 rounded-xl px-3 py-2 text-xs" />
+      </div>
+      <button id="editOrderSaveBtn" onclick="saveOrderEdit(this)" class="w-full py-2.5 rounded-xl bg-accent-500 hover:bg-accent-600 text-white text-sm font-semibold">সেভ করুন</button>
+    </div>
+  </div>
+
   <!-- Manual send queue (Business Suite, 1–7 days) -->
   <div id="manualQueueModal" class="hidden fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
     <div class="w-full max-w-lg max-h-[85vh] flex flex-col bg-white dark:bg-warm-900 border border-zinc-200 dark:border-white/10 rounded-2xl">
@@ -3586,6 +3642,7 @@
               </td>
               <td class="py-3.5 px-4 align-top">
                 <div class="flex items-center justify-end gap-1.5">
+                  <button onclick="openEditOrder('${o.id}')" title="অর্ডার এডিট করুন (কালার, সাইজ, নাম্বার...)" class="px-2 py-1.5 rounded-lg border border-zinc-200 dark:border-white/15 hover:bg-white/10 text-xs">✏️</button>
                   <button onclick="printInvoice('${o.id}')" title="Print Parcel Invoice" class="px-2 py-1.5 rounded-lg border border-zinc-200 dark:border-white/15 hover:bg-white/10 text-xs">🖨️</button>
                   ${sfPart}
                   ${returnedPart}
@@ -4351,6 +4408,62 @@
       });
       showToast('অর্ডারটি "ফেরত" হিসেবে চিহ্নিত হলো');
       loadState(true);
+    }
+
+    function openEditOrder(id) {
+      const o = (appState.orders || []).find((x) => x.id === id);
+      if (!o) return;
+      document.getElementById('editOrderId').value = o.id;
+      document.getElementById('editOrderIdLabel').textContent = o.id;
+      document.getElementById('editOrderCustomerName').value = o.customerName || '';
+      document.getElementById('editOrderPhone').value = o.phone || '';
+      document.getElementById('editOrderAddress').value = o.address || '';
+      document.getElementById('editOrderProductName').value = o.productName || '';
+      document.getElementById('editOrderSize').value = o.size || '';
+      document.getElementById('editOrderColor').value = o.color || '';
+      document.getElementById('editOrderQty').value = o.quantity || 1;
+      document.getElementById('editOrderPrice').value = o.productPrice || 0;
+      document.getElementById('editOrderDelivery').value = o.deliveryCharge || 0;
+      document.getElementById('editOrderNote').value = o.note || '';
+      document.getElementById('editOrderModal').classList.remove('hidden');
+    }
+
+    function closeEditOrder() {
+      document.getElementById('editOrderModal').classList.add('hidden');
+    }
+
+    async function saveOrderEdit(btn) {
+      const id = document.getElementById('editOrderId').value;
+      if (!id) return;
+      const payload = {
+        customerName: document.getElementById('editOrderCustomerName').value,
+        phone: document.getElementById('editOrderPhone').value,
+        address: document.getElementById('editOrderAddress').value,
+        productName: document.getElementById('editOrderProductName').value,
+        size: document.getElementById('editOrderSize').value,
+        color: document.getElementById('editOrderColor').value,
+        quantity: Number(document.getElementById('editOrderQty').value) || 1,
+        productPrice: Number(document.getElementById('editOrderPrice').value) || 0,
+        deliveryCharge: Number(document.getElementById('editOrderDelivery').value) || 0,
+        note: document.getElementById('editOrderNote').value,
+      };
+      btn.disabled = true;
+      try {
+        const res = await fetch('/api/orders/' + id, {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload),
+        });
+        const data = await res.json();
+        if (!res.ok || !data.success) throw new Error(data.error || 'Update failed');
+        showToast('অর্ডার আপডেট হয়েছে ✓');
+        closeEditOrder();
+        loadState(true);
+      } catch (err) {
+        showToast(err.message, 'error');
+      } finally {
+        btn.disabled = false;
+      }
     }
 
     // ---------------------------------------------------------------------
