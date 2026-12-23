@@ -3637,6 +3637,7 @@ app.post('/api/training', (req, res) => {
     trigger: String(trigger).trim(),
     reply: String(reply).trim(),
     active: Boolean(active),
+    source: 'manual',
   };
   if (!Array.isArray(db.trainingRules)) db.trainingRules = [];
   db.trainingRules.unshift(rule);
@@ -3664,6 +3665,106 @@ app.delete('/api/training/:id', (req, res) => {
   saveData();
   res.json({ success: true });
 });
+
+// ============================================================================
+// SELF-TRAINING AI: automatically reads real past conversations once a day and
+// proposes new Q&A training rules from patterns it noticed -- so the owner
+// doesn't have to write every rule by hand. New rules always come in OFF
+// (active:false), same as any rule he'd add manually, so nothing it invents
+// can reach a live customer until he reviews it in the AI Training tab and
+// flips it on himself.
+// ============================================================================
+const MAX_PENDING_SUGGESTIONS = 20;
+
+function trainingTriggerIsDuplicate(trigger) {
+  const norm = (s) => String(s || '').toLowerCase().replace(/[^\u0980-\u09ffa-z0-9\s]/g, '').trim();
+  const a = norm(trigger);
+  if (!a) return true;
+  return (db.trainingRules || []).some((r) => {
+    const b = norm(r.trigger);
+    if (!b) return false;
+    return a === b || a.includes(b) || b.includes(a);
+  });
+}
+
+async function runAutoTrainingLearn() {
+  try {
+    const apiKey = pickGeminiKey();
+    if (!apiKey || !db.settings.aiReplyEnabled) return;
+
+    const pendingSuggestions = (db.trainingRules || []).filter((r) => r.source === 'auto' && r.active === false);
+    if (pendingSuggestions.length >= MAX_PENDING_SUGGESTIONS) {
+      console.log('[Self-Training] Skipped — owner has unreviewed suggestions waiting already.');
+      return;
+    }
+
+    // Only real customer questions from the last day or so, oldest-first so the
+    // conversation flow (question -> what the AI actually replied) reads naturally.
+    const cutoff = Date.now() - 36 * 60 * 60 * 1000;
+    const recentLogs = (db.chatLogs || [])
+      .filter((l) => new Date(l.timestamp).getTime() > cutoff && l.message && l.message.trim())
+      .slice(0, 180)
+      .reverse();
+    if (recentLogs.length < 20) return; // not enough real conversation yet to learn anything from
+
+    const transcript = recentLogs
+      .map((l) => `${l.direction === 'in' ? 'CUSTOMER' : 'BABUTA_AI'}: ${l.message.replace(/\s+/g, ' ').slice(0, 300)}`)
+      .join('\n');
+
+    const existingTriggers = (db.trainingRules || []).map((r) => `- ${r.trigger}`).join('\n') || '(none yet)';
+
+    const prompt =
+      `You are reviewing real BABUTA (Bangladeshi baby-products shop) customer chat logs to find recurring customer ` +
+      `questions worth turning into a reusable Q&A training rule for the sales AI. Rules already in place (do NOT repeat these):\n${existingTriggers}\n\n` +
+      `Chat transcript (CUSTOMER = shopper, BABUTA_AI = the bot's existing reply):\n${transcript}\n\n` +
+      `Propose at most 3 NEW training rules, only for questions that genuinely repeat across different customers and ` +
+      `are not already covered above. Each reply must be grounded only in what you saw in this transcript or plain ` +
+      `common sense for a Bangladeshi baby-products shop (delivery, sizing, bargaining tone) -- never invent a price, ` +
+      `policy, or fact not visible here. Write both trigger and reply in natural Bangla, in BABUTA's existing warm/polite ` +
+      `sales tone. If nothing genuinely new and repeating stands out, return an empty array. ` +
+      `Respond with ONLY a raw JSON array, no markdown fences, like: [{"trigger":"...","reply":"..."}]`;
+
+    const ai = new GoogleGenAI({ apiKey });
+    const response = await ai.models.generateContent({ model: GEMINI_MODEL, contents: prompt });
+    const raw = (response.text || '').trim().replace(/^```(json)?/i, '').replace(/```$/, '').trim();
+
+    let proposed;
+    try {
+      proposed = JSON.parse(raw);
+    } catch {
+      console.warn('[Self-Training] Could not parse Gemini response, skipping this run.');
+      return;
+    }
+    if (!Array.isArray(proposed) || !proposed.length) return;
+
+    let added = 0;
+    for (const p of proposed) {
+      if (added + pendingSuggestions.length >= MAX_PENDING_SUGGESTIONS) break;
+      const trigger = String(p?.trigger || '').trim();
+      const reply = String(p?.reply || '').trim();
+      if (!trigger || !reply || trainingTriggerIsDuplicate(trigger)) continue;
+      db.trainingRules.unshift({
+        id: `train-${Date.now()}-${crypto.randomInt(100, 999)}`,
+        trigger,
+        reply,
+        active: false,
+        source: 'auto',
+        createdAt: new Date().toISOString(),
+      });
+      added++;
+    }
+    if (added > 0) {
+      saveData();
+      console.log(`[Self-Training] Added ${added} new suggested rule(s) for owner review.`);
+    }
+  } catch (err) {
+    console.error('[Self-Training] Failed:', err.message);
+  }
+}
+
+// First run shortly after boot, then once a day.
+setTimeout(() => runAutoTrainingLearn().catch(() => {}), 10 * 60 * 1000);
+setInterval(() => runAutoTrainingLearn().catch(() => {}), 24 * 60 * 60 * 1000);
 
 // Human manual reply from Live Inbox
 app.post('/api/inbox/reply', async (req, res) => {

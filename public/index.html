@@ -4116,22 +4116,30 @@
     }
 
     function renderTrainingRules() {
-      const rules = appState.trainingRules || [];
+      const rules = (appState.trainingRules || []).slice().sort((a, b) => {
+        const aPending = a.source === 'auto' && a.active === false ? 0 : 1;
+        const bPending = b.source === 'auto' && b.active === false ? 0 : 1;
+        return aPending - bPending;
+      });
       document.getElementById('trainingRulesList').innerHTML = rules
-        .map(
-          (r) => `
-          <div class="ui-card bg-white dark:bg-white/[0.04] border border-zinc-200/80 dark:border-white/10 rounded-2xl p-4 space-y-2 ${r.active === false ? 'opacity-50' : ''}">
+        .map((r) => {
+          const isPendingSuggestion = r.source === 'auto' && r.active === false;
+          return `
+          <div class="ui-card bg-white dark:bg-white/[0.04] border ${isPendingSuggestion ? 'border-accent-500/50' : 'border-zinc-200/80 dark:border-white/10'} rounded-2xl p-4 space-y-2 ${r.active === false && !isPendingSuggestion ? 'opacity-50' : ''}">
             <div class="flex items-start justify-between gap-2">
-              <div class="text-xs font-semibold">Q: ${escapeHtml(r.trigger)}</div>
+              <div class="flex items-center gap-2 flex-wrap">
+                ${isPendingSuggestion ? '<span class="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-accent-500/15 text-accent-500">🤖 AI সাজেশন — রিভিউ করুন</span>' : ''}
+                <div class="text-xs font-semibold">Q: ${escapeHtml(r.trigger)}</div>
+              </div>
               <div class="flex gap-1.5 shrink-0">
-                <button onclick="toggleTrainingRule('${r.id}', ${r.active === false})" class="px-2 py-0.5 rounded-lg border border-zinc-200 dark:border-white/15 text-[11px]">${r.active === false ? 'Enable' : 'Disable'}</button>
+                <button onclick="toggleTrainingRule('${r.id}', ${r.active === false})" class="px-2 py-0.5 rounded-lg border ${isPendingSuggestion ? 'border-accent-500 bg-accent-500/10 text-accent-500' : 'border-zinc-200 dark:border-white/15'} text-[11px] font-medium">${r.active === false ? 'Enable' : 'Disable'}</button>
                 <button onclick="editTrainingRule('${r.id}')" class="px-2 py-0.5 rounded-lg border border-zinc-200 dark:border-white/15 text-[11px]">Edit</button>
                 <button onclick="deleteTrainingRule('${r.id}')" class="px-2 py-0.5 rounded-lg border border-zinc-200 dark:border-white/15 text-[11px] text-zinc-400 hover:text-red-400">✕</button>
               </div>
             </div>
             <p class="text-xs text-zinc-600 dark:text-white/75 bg-zinc-50 dark:bg-white/[0.03] rounded-xl p-3 leading-relaxed">A: ${escapeHtml(r.reply)}</p>
-          </div>`
-        )
+          </div>`;
+        })
         .join('');
     }
 
