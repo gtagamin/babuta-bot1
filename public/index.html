@@ -3989,17 +3989,21 @@
       const file = e.target.files?.[0];
       if (!file) return;
       const statusEl = document.getElementById('adFileStatus');
-      statusEl.textContent = 'Uploading ' + file.name + '...';
-      const dataUrl = await new Promise((resolve) => {
-        const r = new FileReader();
-        r.onload = () => resolve(r.result);
-        r.readAsDataURL(file);
-      });
+      const sizeMb = (file.size / (1024 * 1024)).toFixed(1);
+      if (file.size > 80 * 1024 * 1024) {
+        statusEl.textContent = 'ফাইল অনেক বড় (' + sizeMb + 'MB) — সর্বোচ্চ ৮০MB';
+        showToast('ভিডিওটা অনেক বড় — একটু ছোট সাইজে (৮০MB-এর কম) এক্সপোর্ট করে আবার চেষ্টা করুন।', 'error');
+        e.target.value = '';
+        return;
+      }
+      statusEl.textContent = 'আপলোড হচ্ছে... ' + file.name + ' (' + sizeMb + 'MB)';
+      // Raw binary upload (not base64/JSON) so large ad videos don't bloat ~33% in
+      // size or get rejected by body-size limits the way the old JSON path did.
       try {
-        const res = await fetch('/api/upload-image', {
+        const res = await fetch('/api/upload-ad-media', {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ dataUrl, filename: file.name }),
+          headers: { 'Content-Type': file.type || 'video/mp4' },
+          body: file,
         });
         const data = await res.json();
         if (!res.ok || !data.success) throw new Error(data.error || 'Upload failed');
@@ -4008,7 +4012,7 @@
         statusEl.textContent = 'Uploaded ✓ — Now click "✨ Index Ad Once"';
         showToast('Ad media uploaded! Click Index Ad Once.');
       } catch (err) {
-        statusEl.textContent = 'Upload error';
+        statusEl.textContent = 'আপলোড ব্যর্থ হয়েছে';
         showToast(err.message, 'error');
       }
       e.target.value = '';

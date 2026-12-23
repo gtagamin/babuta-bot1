@@ -200,6 +200,25 @@ function loadData() {
 
 let db = loadData();
 
+// One-time migration: some older orders/sessions have a phone number stored in
+// Bangla-Indic digits (০-৯), typed from the customer's phone keyboard. Steadfast
+// (and the return-risk check) only understand ASCII digits, so those orders
+// silently failed to send. Clean them up once, here, right after load.
+(function migrateBanglaDigitPhones() {
+  let changed = false;
+  for (const o of db.orders || []) {
+    const clean = normalizeBdPhone(o.phone);
+    if (clean && clean !== o.phone) {
+      o.phone = clean;
+      changed = true;
+    }
+  }
+  if (changed) {
+    console.log('[Migration] Normalized Bangla-digit phone numbers in saved orders/sessions.');
+    saveData();
+  }
+})();
+
 function saveData() {
   try {
     const tmpFile = `${DATA_FILE}.tmp`;
@@ -608,9 +627,18 @@ async function sendOwnerMobileAlert({ title, body, category = 'alert' }) {
 // STEADFAST COURIER INTEGRATION
 // ============================================================================
 
+// Converts Bangla-Indic digits (০-৯) to plain ASCII digits (0-9). Customers often
+// type their phone number in Bangla from their phone's own keyboard, which used to
+// silently break phone-based logic (Steadfast rejects it, the risk-check misses
+// matches, etc.) because JS's \d only matches ASCII 0-9.
+function banglaDigitsToEnglish(str) {
+  if (!str) return str;
+  return String(str).replace(/[০-৯]/g, (d) => String(d.charCodeAt(0) - '০'.charCodeAt(0)));
+}
+
 function normalizeBdPhone(phone) {
   if (!phone) return '';
-  let digits = String(phone).replace(/[^\d]/g, '');
+  let digits = banglaDigitsToEnglish(phone).replace(/[^\d]/g, '');
   if (digits.startsWith('880') && digits.length === 13) {
     digits = '0' + digits.slice(3);
   } else if (digits.length === 10 && digits.startsWith('1')) {
@@ -1396,6 +1424,29 @@ async function handleAiAction(aiResult, channel, senderId) {
     }
 
     const orderPhone = normalizeBdPhone(od.phone) || od.phone || '';
+
+    // Duplicate-order guard: a retried webhook delivery or a repeated AI call for
+    // the same confirmation (e.g. Botcake/Meta redelivering the same customer
+    // message) can trigger this twice in a row for the same order. If an order
+    // for this phone + product + quantity was already created in the last 10
+    // minutes and isn't cancelled, reuse it instead of creating a second one.
+    const DUPLICATE_WINDOW_MS = 10 * 60 * 1000;
+    const recentDuplicate = db.orders.find(
+      (o) =>
+        normalizeBdPhone(o.phone) === orderPhone &&
+        o.productName === (od.productName || (matchedProd ? matchedProd.name : 'BABUTA Product')) &&
+        Number(o.quantity) === qty &&
+        o.status !== 'Cancelled' &&
+        o.status !== 'Returned' &&
+        Date.now() - new Date(o.createdAt).getTime() < DUPLICATE_WINDOW_MS
+    );
+    if (recentDuplicate) {
+      console.log(`[Order] Duplicate confirmation ignored, reusing ${recentDuplicate.id}`);
+      meta.action = 'duplicate_order_prevented';
+      meta.orderId = recentDuplicate.id;
+      return meta;
+    }
+
     const risk = checkReturnRisk(orderPhone);
 
     const newOrder = {
@@ -3463,6 +3514,32 @@ app.post('/api/campaigns/send', async (req, res) => {
 });
 
 // Upload product image OR ad video directly from device (saved in public/uploads/)
+// Raw binary upload for ad videos/photos (avoids the ~33% base64 bloat + double
+// in-memory buffering that made large phone-recorded ad videos fail/crash via the
+// base64 JSON endpoint below). Client sends the file bytes directly as the body.
+app.post(
+  '/api/upload-ad-media',
+  express.raw({ type: ['video/*', 'image/*'], limit: '80mb' }),
+  (req, res) => {
+    if (!Buffer.isBuffer(req.body) || !req.body.length) {
+      return res.status(400).json({ success: false, error: 'No media file received.' });
+    }
+    const contentType = req.headers['content-type'] || 'video/mp4';
+    const mediaKind = contentType.startsWith('image/') ? 'prod' : 'ad';
+    const extFromType = (contentType.split('/')[1] || 'mp4').toLowerCase().replace('quicktime', 'mov').replace(/[^a-z0-9]/g, '') || 'mp4';
+    const safeName = `${mediaKind}-${Date.now()}-${crypto.randomInt(1000, 9999)}.${extFromType}`;
+    const outPath = path.join(UPLOADS_DIR, safeName);
+    try {
+      fs.writeFileSync(outPath, req.body);
+      persist.saveUpload(safeName, req.body, contentType).catch((err) => console.error('[Uploads] MongoDB save failed:', err.message));
+      res.json({ success: true, url: `/uploads/${safeName}`, mediaKind: contentType.startsWith('image/') ? 'image' : 'video' });
+    } catch (err) {
+      console.error('[Uploads] Raw upload failed:', err.message);
+      res.status(500).json({ success: false, error: 'সার্ভারে ফাইল সেভ করতে ব্যর্থ হয়েছে।' });
+    }
+  }
+);
+
 app.post('/api/upload-image', (req, res) => {
   const { dataUrl, filename = 'media.jpg' } = req.body || {};
   if (!dataUrl || typeof dataUrl !== 'string' || (!dataUrl.startsWith('data:image/') && !dataUrl.startsWith('data:video/'))) {
@@ -3500,24 +3577,48 @@ app.post('/api/analyze-ad-media', async (req, res) => {
     const ext = path.extname(filePath).toLowerCase();
     const mimeMap = { '.mp4': 'video/mp4', '.mov': 'video/quicktime', '.webm': 'video/webm', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.png': 'image/png', '.webp': 'image/webp' };
     const mimeType = mimeMap[ext] || 'video/mp4';
-    const fileBuf = fs.readFileSync(filePath);
+    const stat = fs.statSync(filePath);
     const ai = new GoogleGenAI({ apiKey });
 
     const prompt =
       `You are indexing a Facebook Ad video/image ONCE for the product "${productName || 'BABUTA Baby Product'}". ` +
       `Write a compact, ultra-clear visual fingerprint (max 45 words) describing the product's exact visual appearance, colors shown, hood/belt/design details, packaging/background scenes, and any Bangla/English text shown in the ad — so in the future you can instantly recognize any customer screenshot from this ad without re-watching the video!`;
 
+    // Gemini's inline-data path chokes on real ad videos (anything past ~15-20MB,
+    // which most phone-recorded Facebook ad videos are). Above that size, upload
+    // through Gemini's Files API instead -- it supports much larger files and
+    // just needs a short wait while Google finishes processing the video.
+    const INLINE_SIZE_LIMIT = 15 * 1024 * 1024; // 15MB
+    let mediaPart;
+
+    if (stat.size > INLINE_SIZE_LIMIT) {
+      let uploaded = await ai.files.upload({ file: filePath, config: { mimeType } });
+      const startedAt = Date.now();
+      while (uploaded.state === 'PROCESSING') {
+        if (Date.now() - startedAt > 120000) {
+          throw new Error('ভিডিও প্রসেস করতে অনেক সময় লাগছে। একটু পরে আবার চেষ্টা করুন।');
+        }
+        await new Promise((r) => setTimeout(r, 4000));
+        uploaded = await ai.files.get({ name: uploaded.name });
+      }
+      if (uploaded.state === 'FAILED') {
+        throw new Error('Gemini ভিডিও ফাইলটি প্রসেস করতে পারেনি। ফাইলটি অন্য ফরম্যাটে (mp4) চেষ্টা করুন।');
+      }
+      mediaPart = { fileData: { fileUri: uploaded.uri, mimeType: uploaded.mimeType || mimeType } };
+    } else {
+      const fileBuf = fs.readFileSync(filePath);
+      mediaPart = { inlineData: { data: fileBuf.toString('base64'), mimeType } };
+    }
+
     const response = await ai.models.generateContent({
       model: GEMINI_MODEL,
-      contents: [
-        { inlineData: { data: fileBuf.toString('base64'), mimeType } },
-        prompt,
-      ],
+      contents: [mediaPart, prompt],
     });
 
     const fingerprint = (response.text || '').replace(/\*\*/g, '').replace(/\s+/g, ' ').trim();
     res.json({ success: true, fingerprint });
   } catch (err) {
+    console.error('[Ad-Index] Failed:', err.message);
     res.status(500).json({ success: false, error: err.message });
   }
 });
