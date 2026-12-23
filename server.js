@@ -200,11 +200,13 @@ function loadData() {
 
 let db = loadData();
 
-// One-time migration: some older orders/sessions have a phone number stored in
-// Bangla-Indic digits (০-৯), typed from the customer's phone keyboard. Steadfast
-// (and the return-risk check) only understand ASCII digits, so those orders
-// silently failed to send. Clean them up once, here, right after load.
-(function migrateBanglaDigitPhones() {
+// Migration: some orders have a phone number stored in Bangla-Indic digits (০-৯),
+// typed from the customer's phone keyboard. Steadfast (and the return-risk check)
+// only understand ASCII digits, so those orders silently failed to send. Clean
+// them up. Called once right after load here, AND again in start() after Mongo
+// rehydration overwrites `db` -- otherwise this fix would only ever touch the
+// local data.json snapshot, never the real data pulled from Mongo on boot.
+function migrateBanglaDigitPhones() {
   let changed = false;
   for (const o of db.orders || []) {
     const clean = normalizeBdPhone(o.phone);
@@ -217,7 +219,8 @@ let db = loadData();
     console.log('[Migration] Normalized Bangla-digit phone numbers in saved orders/sessions.');
     saveData();
   }
-})();
+}
+migrateBanglaDigitPhones();
 
 function saveData() {
   try {
@@ -5438,6 +5441,7 @@ async function start() {
         // Re-run the normal loader so missing fields get their defaults.
         fs.writeFileSync(DATA_FILE, JSON.stringify(saved, null, 2), 'utf8');
         db = loadData();
+        migrateBanglaDigitPhones();
       } else {
         console.log('[DB] MongoDB is empty — copying current data into it.');
       }
