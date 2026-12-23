@@ -29,7 +29,21 @@ app.use(
   })
 );
 app.use(express.urlencoded({ extended: true, limit: '50mb' }));
-app.use(express.static(path.join(__dirname, 'public')));
+app.use(
+  express.static(path.join(__dirname, 'public'), {
+    // The dashboard (index.html) changes every deploy but is small, so never let
+    // the browser cache it -- this is what forced the owner to remember
+    // Ctrl+Shift+R / ?v=N after every update. Uploaded images/other static
+    // assets are unaffected and keep normal caching.
+    setHeaders: (res, filePath) => {
+      if (filePath.endsWith('index.html')) {
+        res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
+        res.setHeader('Pragma', 'no-cache');
+        res.setHeader('Expires', '0');
+      }
+    },
+  })
+);
 
 // Uploaded media that is not on this server's disk (lost on a Render restart) is served from MongoDB.
 app.get('/uploads/:name', async (req, res, next) => {
